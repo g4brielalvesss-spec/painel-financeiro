@@ -1157,33 +1157,34 @@
           t.reserve += m.reserve;
           t.free += freeOf(m);
         });
-        /* Reserva acumulada é o total que já está na conta (soma
-           das duas caixinhas, de todos os meses, sem filtro de
-           período), com centavos. Embaixo vai a composição desse
-           total, sem parecer soma: quanto dele é rendimento e
-           quanto foi guardado de fato. O rendimento só aparece
-           aqui, não nos cartões nem no gráfico. Os três valores
-           são fechados em centavos para a composição somar
-           exatamente o total exibido.
-           Guardado de fato é o total na conta menos o rendimento,
-           igual à soma das reservas lançadas nos meses, e é esse
-           valor que vale no % reservado do anel. Num mês ou
-           período parcial, vale o que foi lançado naquele
-           recorte. */
-        ensureInvestimentos();
-        var invest = investimentos ? currentInvestimentos(investimentos) : null;
-        lastInvestTotalCents = invest ? Math.round(invest.total * 100) : null;
-        var reserveTotal = invest ? invest.total : t.reserve;
-        var earnings = invest ? invest.earnings : 0;
+        /* Reserva acumulada é o total pronto que já está na conta,
+           lido do campo rendimentoAtual do documento (escrito fora
+           do painel, todo dia útil): o painel só mostra, não
+           calcula rendimento nem CDI. Embaixo vai a composição
+           desse total, sem parecer soma: quanto dele é rendimento
+           (também pronto, do mesmo campo) e quanto foi guardado de
+           fato, que é a soma da reserva de todos os meses, sem
+           filtro de período. Editar um mês muda o guardado na
+           hora; o total e o rendimento só mudam quando o campo
+           pronto é atualizado fora do painel. O rendimento só
+           aparece aqui, não nos cartões nem no gráfico.
+           Sem o campo ainda (primeiro acesso depois desta versão),
+           vale a âncora inicial abaixo até ele ser gravado. */
+        var guardado = months.reduce(function (sum, m) {
+          return sum + m.reserve;
+        }, 0);
+        var pronto = rendimentoAtual ||
+          (months.length ? RENDIMENTO_FALLBACK : null);
+        var reserveTotal = pronto ? pronto.total : guardado;
+        var earnings = pronto ? pronto.rendimento : 0;
         var reserveTotalCents = Math.round(reserveTotal * 100);
         var earningsCents = Math.round(earnings * 100);
-        var savedCents = reserveTotalCents - earningsCents;
+        var guardadoCents = Math.round(guardado * 100);
         var allSelected = isAllSelected();
-        var savedShown = allSelected ? savedCents / 100 : t.reserve;
+        var savedShown = allSelected ? guardadoCents / 100 : t.reserve;
         /* O % reservado no centro do anel é sobre o guardado de
-           fato (com todos os meses, total na conta menos o
-           rendimento, igual à soma das reservas lançadas), nunca
-           sobre o total das caixinhas: rendimento não é parte do
+           fato (com todos os meses, a soma das reservas lançadas),
+           nunca sobre o total na conta: rendimento não é parte do
            que foi guardado dos proventos. Num recorte parcial,
            savedShown é o lançado naquele recorte. */
         var pct = t.income > 0 ? (savedShown / t.income) * 100 : 0;
@@ -1232,7 +1233,7 @@
                 brl.format(Math.abs(earningsCents) / 100) +
                 " é rendimento</small>" +
                 "<small class=\"reserve-saved\">você guardou <strong>" +
-                brl.format(savedCents / 100) + "</strong></small>"
+                brl.format(guardadoCents / 100) + "</strong></small>"
               : "<small>média de " + brl.format(s[2] / count) + " por mês</small>") +
             "</dd></div>";
         }).join("");
@@ -1444,414 +1445,57 @@
         el("add-month-card").addEventListener("click", addNextMonth);
       }
 
-      /* ---------- Investimentos: Cofrinhos do Mercado Pago ----------
-         Sem nenhum campo para preencher: o dinheiro guardado de
-         fato é a soma da reserva de todos os meses, e o total na
-         conta é esse guardado mais o rendimento acumulado. Mexer
-         na reserva do mês mais atual (ou criar um mês novo) é
-         depósito ou retirada de verdade: o total na conta e o
-         guardado se movem juntos nesse valor, o rendimento que já
-         aconteceu não some, e a partir do dia seguinte ele conta
-         só sobre o que ficou. Já corrigir a reserva de um mês
-         antigo é só reclassificação entre guardado e rendimento
-         (por exemplo, separar rendimento que tinha sido lançado
-         como reserva): o total na conta não se mexe, só a
-         composição dele muda. Sem essa distinção, separar o
-         rendimento dos meses antigos descontava o mesmo valor do
-         total uma segunda vez, como saque.
-         Na tela não há bloco de Investimentos nem rendimento por
-         mês: só no resumo geral, a Reserva acumulada mostra o
-         total que já está na conta (a soma das duas caixinhas) e,
-         embaixo, a composição dele: quanto desse total é
-         rendimento e quanto foi guardado de fato.
-         Por dentro, assinatura do Meli+ e recebimento de R$ 1.000
-         ou mais são sempre sim: caixinha comum a 120% do CDI até
-         R$ 10.000 e caixinha de fim de ano a 130% do CDI até
-         R$ 5.000, excedente a 100% do CDI, a de fim de ano só até
-         11/02/2027 (depois o saldo dela entra no teto da comum).
-         O CDI é buscado sozinho na API pública do Banco Central
-         (SGS, série 4389, taxa anualizada base 252); se a busca
-         falhar, vale o último valor conhecido. O rendimento é
-         diário: um dia de CDI por dia útil, somando no total e na
-         parte de rendimento; sábado, domingo e feriado nacional
-         não rendem nem acumulam, o saldo fica parado e volta a
-         subir no próximo dia útil.
-         O que fica salvo é só uma âncora interna (saldos das
-         caixinhas numa data, a soma das reservas e a reserva de
-         cada mês naquela data); é esse retrato por mês que permite
-         saber se uma mudança veio do mês mais atual (depósito ou
-         retirada, que move o total e refaz a âncora no momento da
-         mudança, para o rendimento seguinte contar sobre o saldo
-         restante) ou de um mês antigo (reclassificação, que não
-         move o total). Retirada sai primeiro da caixinha comum,
-         preservando a de 130%; depósito entra na comum. */
-      var investimentos = null;
-      var VIRADA_FIM = new Date(2027, 1, 11, 23, 59, 59);
-      /* Último CDI conhecido (Banco Central, 14/12/2026): reserva
-         para quando a busca automática falhar. */
-      var CDI_PADRAO = 13.65;
-      var cdiAnnual = CDI_PADRAO;
-      var cdiData = "14/12/2026";
-      var cdiFromFetch = false;
-      var cdiFetchDay = null;
-      var lastInvestTotalCents = null;
+      /* ---------- Rendimento pronto (só leitura) ----------
+         O painel não calcula rendimento: sem CDI, sem tetos de
+         caixinha, sem simulação por dia útil. O total na conta e
+         quanto dele é rendimento vêm prontos do campo
+         rendimentoAtual { total, rendimento, atualizadoEm } do
+         documento financeiro/{uid}, escrito fora do painel todo
+         dia útil. Aqui ele só é lido e mostrado na Reserva
+         acumulada do resumo; o guardado exibido ao lado é a soma
+         da reserva de todos os meses. Salvar meses usa merge e
+         nunca sobrescreve esse campo.
+         Enquanto o campo não existe num documento que já tem
+         meses, vale a âncora inicial abaixo e ela é gravada no
+         documento no primeiro acesso, para as próximas
+         atualizações externas partirem dela. Conta nova, ainda
+         sem meses, não recebe a âncora. */
+      var RENDIMENTO_FALLBACK = { total: 21067.55, rendimento: 940.46 };
+      var rendimentoAtual = null;
+      var rendimentoSeedAttempted = false;
 
-      function validInvestimentos(raw) {
+      function validRendimentoAtual(raw) {
         if (!raw || typeof raw !== "object") return null;
+        if (raw.total === null || raw.total === undefined || raw.total === "" ||
+            raw.rendimento === null || raw.rendimento === undefined ||
+            raw.rendimento === "") return null;
+        var total = Number(raw.total);
+        var rendimento = Number(raw.rendimento);
+        if (!isFinite(total) || !isFinite(rendimento)) return null;
         return {
-          comum: Math.max(Number(raw.comum) || 0, 0),
-          virada: Math.max(Number(raw.virada) || 0, 0),
-          principalBase: raw.principalBase === null ||
-            raw.principalBase === undefined
-            ? null : Number(raw.principalBase) || 0,
-          cdiUltimo: Number(raw.cdiUltimo) > 0 ? Number(raw.cdiUltimo)
-            : Number(raw.cdi) > 0 ? Number(raw.cdi) : CDI_PADRAO,
-          cdiData: typeof raw.cdiData === "string" ? raw.cdiData : null,
-          baseEm: Number(raw.baseEm) > 0 ? Number(raw.baseEm) : null,
-          /* Ajuste do rendimento exibido sobre o rendimento bruto
-             da âncora (ver ensureInvestimentos); null = âncora
-             antiga, ainda sem o ajuste. */
-          rendimentoAjuste: raw.rendimentoAjuste === null ||
-            raw.rendimentoAjuste === undefined ||
-            !isFinite(Number(raw.rendimentoAjuste))
-            ? null : Number(raw.rendimentoAjuste),
-          /* Retrato da reserva de cada mês na data da âncora
-             ("ano-mês" -> valor); null = âncora antiga, sem o
-             retrato, e a próxima mudança ainda não dá para
-             decompor por mês. */
-          reservasBase: raw.reservasBase &&
-            typeof raw.reservasBase === "object" &&
-            !Array.isArray(raw.reservasBase)
-            ? Object.keys(raw.reservasBase).reduce(function (acc, k) {
-                if (/^\d+-\d{1,2}$/.test(k) &&
-                    isFinite(Number(raw.reservasBase[k]))) {
-                  acc[k] = Number(raw.reservasBase[k]);
-                }
-                return acc;
-              }, {})
-            : null
+          total: total,
+          rendimento: rendimento,
+          atualizadoEm: raw.atualizadoEm || null
         };
       }
 
-      /* Dinheiro investido de fato: soma da reserva de todos os
-         meses, sem filtro de período. */
-      function principalNow() {
-        return months.reduce(function (sum, m) { return sum + m.reserve; }, 0);
-      }
-
-      /* Retrato atual da reserva de cada mês, para a âncora. */
-      function reservasSnapshot() {
-        var snap = {};
-        months.forEach(function (m) { snap[monthKey(m)] = m.reserve; });
-        return snap;
-      }
-      function monthKeyIndex(key) {
-        var parts = String(key).split("-");
-        return Number(parts[0]) * 12 + Number(parts[1]);
-      }
-
-      /* Feriados nacionais: datas fixas mais Carnaval, Sexta-feira
-         Santa e Corpus Christi, derivados da Páscoa. */
-      var holidayCache = {};
-      function easterSunday(year) {
-        var a = year % 19, b = Math.floor(year / 100), c = year % 100;
-        var d = Math.floor(b / 4), e = b % 4;
-        var f = Math.floor((b + 8) / 25);
-        var g = Math.floor((b - f + 1) / 3);
-        var h = (19 * a + b - d - g + 15) % 30;
-        var i = Math.floor(c / 4), k = c % 4;
-        var l = (32 + 2 * e + 2 * i - h - k) % 7;
-        var m = Math.floor((a + 11 * h + 22 * l) / 451);
-        var month = Math.floor((h + l - 7 * m + 114) / 31);
-        var day = ((h + l - 7 * m + 114) % 31) + 1;
-        return new Date(year, month - 1, day);
-      }
-      function holidaysOf(year) {
-        if (holidayCache[year]) return holidayCache[year];
-        var set = {};
-        [[0, 1], [3, 21], [4, 1], [8, 7], [9, 12], [10, 2], [10, 15],
-         [10, 20], [11, 25]].forEach(function (md) {
-          set[md[0] + "-" + md[1]] = true;
+      /* Grava a âncora inicial uma única vez por sessão, só no
+         campo rendimentoAtual (merge, sem tocar nos meses). Se
+         falhar, a tela continua mostrando a âncora como fallback
+         e a próxima visita tenta de novo. */
+      function seedRendimentoAtual() {
+        if (!userRef || rendimentoSeedAttempted) return;
+        rendimentoSeedAttempted = true;
+        userRef.set({
+          rendimentoAtual: {
+            total: RENDIMENTO_FALLBACK.total,
+            rendimento: RENDIMENTO_FALLBACK.rendimento,
+            atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+          }
+        }, { merge: true }).catch(function () {
+          /* mantém o fallback na tela; tenta de novo na próxima visita */
         });
-        var easter = easterSunday(year);
-        [-48, -47, -2, 60].forEach(function (offset) {
-          var d = new Date(easter);
-          d.setDate(d.getDate() + offset);
-          if (d.getFullYear() === year) set[d.getMonth() + "-" + d.getDate()] = true;
-        });
-        holidayCache[year] = set;
-        return set;
       }
-      function isBusinessDay(date) {
-        var dow = date.getDay();
-        if (dow === 0 || dow === 6) return false;
-        return !holidaysOf(date.getFullYear())[date.getMonth() + "-" + date.getDate()];
-      }
-
-      /* Saldo de hoje a partir da âncora: um dia de rendimento por
-         dia útil entre a data da âncora (exclusive) e hoje
-         (inclusive), recalculando os tetos a cada dia. */
-      function simulateInvestimentos(inv) {
-        var comum = inv.comum, virada = inv.virada;
-        var cdiDaily = Math.pow(1 + cdiAnnual / 100, 1 / 252) - 1;
-        function gain(value, cap, pct) {
-          var turbo = Math.min(value, cap);
-          return cdiDaily * (turbo * pct / 100 + (value - turbo));
-        }
-        if (inv.baseEm) {
-          var cursor = new Date(inv.baseEm);
-          cursor.setHours(0, 0, 0, 0);
-          var today = new Date();
-          today.setHours(0, 0, 0, 0);
-          while (cursor < today) {
-            cursor.setDate(cursor.getDate() + 1);
-            if (!isBusinessDay(cursor)) continue;
-            if (cursor <= VIRADA_FIM) {
-              comum += gain(comum, 10000, 120);
-              virada += gain(virada, 5000, 130);
-            } else {
-              var pool = comum + virada;
-              if (pool > 0) {
-                var totalGain = gain(pool, 10000, 120);
-                comum += totalGain * (comum / pool);
-                virada += totalGain * (virada / pool);
-              }
-            }
-          }
-        }
-        return { comum: comum, virada: virada };
-      }
-      function currentInvestimentos(inv) {
-        var sim = simulateInvestimentos(inv);
-        var comum = sim.comum, virada = sim.virada;
-        var principal = principalNow();
-        /* Rendimento exibido: o bruto da âncora (total menos a
-           soma das reservas) mais o ajuste da estimativa
-           retroativa, que a recalibração zera quando a separação
-           do rendimento entra nas reservas dos meses. Depósito e
-           retirada movem total e soma das reservas juntos, então
-           não apagam o rendimento que já aconteceu; correção em
-           mês antigo move só a soma das reservas, então muda a
-           composição sem mexer no total; o ganho de cada dia útil
-           soma no total e na parte de rendimento, já sobre o saldo
-           que ficou. O guardado é o resto do total: total menos
-           rendimento, igual à soma das reservas dos meses. */
-        var earnings = comum + virada - principal +
-          (inv.rendimentoAjuste || 0);
-        return {
-          comum: comum,
-          virada: virada,
-          total: comum + virada,
-          principal: principal,
-          earnings: earnings,
-          saved: comum + virada - earnings,
-          viradaActive: new Date() <= VIRADA_FIM
-        };
-      }
-
-      /* Mantém a âncora em dia com os meses. Sem âncora (conta
-         nova), o saldo começa igual à soma das reservas, tudo na
-         caixinha comum e rendimento zerado. Âncora antiga, sem a
-         soma das reservas da época, adota a soma atual: o total
-         não muda e a diferença vira o rendimento até aqui.
-         Mudança desde a âncora é decomposta pelo retrato por mês:
-         mês mais atual e mês novo são depósito ou retirada e
-         movem o total na conta; mês antigo é reclassificação
-         entre guardado e rendimento e não move o total. Âncora
-         antiga sem o retrato não dá para decompor: a diferença
-         entra como depósito/retirada, como antes, e o retrato
-         passa a existir daí em diante. */
-      function ensureInvestimentos() {
-        if (!investimentos && !months.length) return;
-        var principal = principalNow();
-        if (!investimentos) {
-          investimentos = {
-            comum: Math.max(principal, 0),
-            virada: 0,
-            principalBase: principal,
-            cdiUltimo: cdiAnnual,
-            cdiData: cdiData,
-            baseEm: Date.now(),
-            rendimentoAjuste: 0,
-            reservasBase: reservasSnapshot()
-          };
-          scheduleSave();
-          return;
-        }
-        var changed = false;
-        if (investimentos.rendimentoAjuste === null ||
-            investimentos.rendimentoAjuste === undefined) {
-          /* Calibração de 15/12/2026: o total na conta era
-             R$ 21.067,55 sobre R$ 21.057,91 de reservas lançadas, ou seja,
-             R$ 9,64 de rendimento bruto na âncora. O rendimento
-             exibido passa a ser a estimativa retroativa líquida de
-             R$ 940,46 até aquela data, calculada mês a mês sobre o
-             saldo que existia em cada mês, com o CDI mensal real de
-             2026 e os tetos das caixinhas. O ajuste de R$ 930,82
-             (940,46 − 9,64) entra só na composição do total, na
-             parte de rendimento, sem mexer no total (o guardado
-             exibido fica R$ 20.127,09), e o ganho dos próximos dias
-             úteis soma em cima da estimativa. Só vale para essa âncora; conta
-             nova ou outra âncora começa com ajuste zero. */
-          investimentos.rendimentoAjuste =
-            investimentos.principalBase !== null &&
-            Math.abs(investimentos.principalBase - 21057.91) < 1
-            ? 930.82 : 0;
-          changed = true;
-        }
-        if (!investimentos.baseEm) {
-          investimentos.baseEm = Date.now();
-          changed = true;
-        }
-        if (investimentos.principalBase === null) {
-          investimentos.principalBase = principal;
-          changed = true;
-        }
-        /* Recalibração do bug de 15/12/2026: as reservas dos meses
-           foram reduzidas em R$ 930,82 no total (de R$ 21.057,91
-           para R$ 20.127,09) para separar o rendimento que estava
-           lançado como reserva, mas a âncora tratou a redução como
-           saque e o total na conta caiu de R$ 21.067,55 para
-           R$ 20.136,73, descontando os R$ 930,82 duas vezes (o
-           guardado exibido caiu para R$ 19.196,27). Com as reservas
-           já somando o guardado de fato, o ajuste não tem mais
-           papel: ele é zerado e, se o saque indevido já tiver sido
-           aplicado à âncora, os R$ 930,82 voltam para a caixinha
-           comum. Resultado: total R$ 21.067,55, rendimento
-           R$ 940,46 e guardado R$ 20.127,09, igual à soma das
-           reservas, mais o ganho dos dias úteis desde a âncora. */
-        var anchorTotal = investimentos.comum + investimentos.virada;
-        if (Math.abs((investimentos.rendimentoAjuste || 0) - 930.82) < 0.05 &&
-            Math.abs(principal - 20127.09) < 0.05) {
-          if (Math.abs(investimentos.principalBase - 20127.09) < 0.05 &&
-              Math.abs(anchorTotal - 20136.73) < 0.05) {
-            investimentos.comum += 930.82;
-            investimentos.rendimentoAjuste = 0;
-            investimentos.reservasBase = reservasSnapshot();
-            changed = true;
-          } else if (Math.abs(investimentos.principalBase - 21057.91) < 0.05 &&
-                     Math.abs(anchorTotal - 21067.55) < 0.05) {
-            investimentos.rendimentoAjuste = 0;
-            investimentos.principalBase = principal;
-            investimentos.reservasBase = reservasSnapshot();
-            changed = true;
-          }
-        }
-        /* Decompõe a mudança das reservas desde a âncora:
-           flowDelta é depósito/retirada (mês mais atual, mês novo
-           no fim da linha do tempo ou exclusão do mês mais atual)
-           e move o total; reclassDelta é correção em mês antigo
-           (inclusive mês antigo excluído ou inserido) e só muda a
-           composição entre guardado e rendimento. */
-        var flowDelta = 0;
-        var reclassDelta = 0;
-        if (!months.length || !investimentos.reservasBase) {
-          flowDelta = principal - investimentos.principalBase;
-        } else {
-          var latest = lastMonth();
-          var latestKey = monthKey(latest);
-          var latestIndex = latest.year * 12 + latest.month;
-          var seen = {};
-          months.forEach(function (m) {
-            var key = monthKey(m);
-            seen[key] = true;
-            var base = investimentos.reservasBase[key];
-            if (base === undefined) {
-              if (key === latestKey) flowDelta += m.reserve;
-              else reclassDelta += m.reserve;
-            } else if (key === latestKey) {
-              flowDelta += m.reserve - base;
-            } else {
-              reclassDelta += m.reserve - base;
-            }
-          });
-          Object.keys(investimentos.reservasBase).forEach(function (key) {
-            if (seen[key]) return;
-            var d = -investimentos.reservasBase[key];
-            if (monthKeyIndex(key) > latestIndex) flowDelta += d;
-            else reclassDelta += d;
-          });
-        }
-        if (Math.abs(flowDelta) >= 0.005) {
-          var c = currentInvestimentos(investimentos);
-          var comum = c.comum, virada = c.virada;
-          if (flowDelta > 0) {
-            comum += flowDelta;
-          } else {
-            var take = Math.min(comum, -flowDelta);
-            comum -= take;
-            virada = Math.max(virada - (-flowDelta - take), 0);
-          }
-          investimentos.comum = comum;
-          investimentos.virada = virada;
-          investimentos.baseEm = Date.now();
-          changed = true;
-        }
-        if (Math.abs(reclassDelta) >= 0.005) {
-          /* Separar rendimento em mês antigo com o ajuste da
-             calibração ainda presente consome o ajuste primeiro,
-             para o rendimento exibido não contar a mesma separação
-             duas vezes; sem ajuste, a redução da reserva antiga
-             vira rendimento na composição, com o total parado. */
-          if (reclassDelta < 0) {
-            investimentos.rendimentoAjuste = Math.max(
-              (investimentos.rendimentoAjuste || 0) + reclassDelta, 0);
-          }
-          changed = true;
-        }
-        if (Math.abs(flowDelta) >= 0.005 ||
-            Math.abs(reclassDelta) >= 0.005 ||
-            !investimentos.reservasBase) {
-          investimentos.principalBase = principal;
-          investimentos.reservasBase = reservasSnapshot();
-          changed = true;
-        }
-        if (changed) scheduleSave();
-      }
-
-      /* CDI automático da fonte oficial: SGS do Banco Central,
-         série 4389 (CDI anualizado base 252). Falhando a busca,
-         continua valendo o último valor conhecido. */
-      function fetchCdi() {
-        cdiFetchDay = new Date().toDateString();
-        if (typeof fetch !== "function") return;
-        fetch("https://api.bcb.gov.br/dados/serie/bcdata.sgs.4389/dados/ultimos/1?formato=json")
-          .then(function (response) {
-            if (!response.ok) throw new Error("CDI indisponível");
-            return response.json();
-          })
-          .then(function (data) {
-            var item = Array.isArray(data) && data.length
-              ? data[data.length - 1] : null;
-            var value = item
-              ? parseFloat(String(item.valor).replace(",", ".")) : NaN;
-            if (!(value > 0 && value < 100)) return;
-            cdiAnnual = value;
-            if (/^\d{2}\/\d{2}\/\d{4}$/.test(item.data)) {
-              cdiData = item.data;
-            }
-            cdiFromFetch = true;
-            if (investimentos &&
-                (Math.abs((investimentos.cdiUltimo || 0) - value) >= 0.001 ||
-                 investimentos.cdiData !== cdiData)) {
-              investimentos.cdiUltimo = value;
-              investimentos.cdiData = cdiData;
-              scheduleSave();
-            }
-            if (!el("screen-panel").hidden) renderAll();
-          })
-          .catch(function () { /* mantém o último CDI conhecido */ });
-      }
-
-      /* Com a página aberta, o saldo acompanha a virada do dia e o
-         CDI é buscado de novo: confere a cada minuto e só
-         redesenha se o saldo mudou. */
-      setInterval(function () {
-        if (cdiFetchDay !== new Date().toDateString()) fetchCdi();
-        if (!investimentos || el("screen-panel").hidden) return;
-        var cents = Math.round(currentInvestimentos(investimentos).total * 100);
-        if (cents !== lastInvestTotalCents) renderAll();
-      }, 60000);
 
       function renderAll() {
         reconcileSelection();
@@ -2227,7 +1871,7 @@
         },
         {
           title: "Reserva acumulada",
-          body: "No resumo, a Reserva acumulada mostra o total que está na conta e, embaixo, a composição dele: quanto desse total é rendimento e quanto você guardou de fato, que é a soma das reservas dos meses. O rendimento já está dentro do total e se atualiza sozinho em dias úteis, com o CDI buscado automaticamente. Tirar valor da reserva do mês mais atual reduz o total e o guardado; corrigir a reserva de um mês antigo só muda a composição entre guardado e rendimento, sem mexer no total da conta.",
+          body: "No resumo, a Reserva acumulada mostra o total que está na conta e, embaixo, a composição dele: quanto desse total é rendimento e quanto você guardou de fato, que é a soma das reservas dos meses. O rendimento já está dentro do total.",
           visual:
             '<span class="chip on">Saldo total</span>' +
             '<span class="chip" style="color: var(--earnings-text); font-weight: 600">rendimento incluído</span>'
@@ -2317,9 +1961,8 @@
           meses: months,
           atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
         };
-        /* A âncora interna dos investimentos sincroniza junto, no
-           mesmo documento. */
-        if (investimentos) data.investimentos = investimentos;
+        /* Merge: o campo rendimentoAtual, escrito fora do painel,
+           fica intacto ao salvar os meses. */
         if (extra) {
           Object.keys(extra).forEach(function (k) { data[k] = extra[k]; });
         }
@@ -2352,7 +1995,7 @@
             if (!seeding) {
               seeding = true;
               months = [];
-              investimentos = null;
+              rendimentoAtual = null;
               selectedMap = null;
               renderFilters();
               renderAll();
@@ -2365,11 +2008,10 @@
           if (snap.metadata.hasPendingWrites) return;
           setSync(false, "Sincronizado");
           months = validMonths(snap.data().meses);
-          investimentos = validInvestimentos(snap.data().investimentos);
-          if (investimentos && !cdiFromFetch && investimentos.cdiUltimo) {
-            cdiAnnual = investimentos.cdiUltimo;
-            if (investimentos.cdiData) cdiData = investimentos.cdiData;
-          }
+          rendimentoAtual = validRendimentoAtual(snap.data().rendimentoAtual);
+          /* Documento que já tem meses mas ainda não tem o campo
+             pronto: grava a âncora inicial nele (uma vez). */
+          if (!rendimentoAtual && months.length) seedRendimentoAtual();
           renderFilters();
           renderAll();
           if (!el("picker-overlay").hidden) renderPicker();
@@ -2515,7 +2157,8 @@
             el("account-email").textContent = user.email || "";
             showNotice("");
             months = [];
-            investimentos = null;
+            rendimentoAtual = null;
+            rendimentoSeedAttempted = false;
             selectedMap = null;
             savedSelection = loadSavedSelection();
             renderFilters();
@@ -2527,7 +2170,8 @@
             userRef = null;
             if (saveTimer) clearTimeout(saveTimer);
             months = [];
-            investimentos = null;
+            rendimentoAtual = null;
+            rendimentoSeedAttempted = false;
             openIndex = -1;
             justAddedIndex = -1;
             el("overlay").hidden = true;
@@ -2542,7 +2186,6 @@
 
       renderFilters();
       renderAll();
-      fetchCdi();
       init();
     </script>
   </body>
