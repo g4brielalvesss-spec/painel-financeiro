@@ -237,8 +237,6 @@
       }
       .ring .pct { font-size: var(--fs-ring); font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
       .ring .lbl { margin-top: 0.25rem; font-size: var(--fs-caption); font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; color: var(--dim); }
-      .plus { margin: 1rem 0 0; min-height: 1.5rem; font-size: var(--fs-secondary); font-weight: 500; text-align: center; color: var(--reserve-text); }
-      .plus.negative { color: var(--negative-text); }
       .hero-side {
         width: 100%; flex: 1;
         display: grid; grid-template-columns: 1fr 1fr; gap: 1.75rem 2rem;
@@ -261,11 +259,6 @@
       .stat dd small.reserve-earnings { color: var(--earnings-text); font-weight: 500; }
       .stat dd small.reserve-earnings.negative { color: var(--negative-text); }
       .stat dd small.reserve-saved strong { color: var(--text); font-weight: 600; }
-      .hint {
-        grid-column: 1 / -1; align-self: center;
-        margin: 0; font-size: var(--fs-body); line-height: 1.55; color: var(--dim);
-      }
-      .hint strong { color: var(--text); font-weight: 600; }
 
       /* ---------- Gráfico do período ---------- */
       h2 { margin: 2.75rem 0 0; font-size: var(--fs-section); font-weight: 600; letter-spacing: -0.02em; }
@@ -700,11 +693,9 @@
                 <span class="lbl">Reservado</span>
               </div>
             </div>
-            <p class="plus" id="ring-plus"></p>
           </div>
           <div class="hero-side">
             <dl class="stats" id="stats"></dl>
-            <p class="hint" id="hint"></p>
           </div>
         </div>
       </section>
@@ -718,7 +709,6 @@
           <button type="button" data-series="reserve" aria-pressed="true"><i style="background: var(--reserve)"></i>Reserva</button>
         </div>
         <div class="chart" id="chart"></div>
-        <p class="chart-note">Toque na legenda para mostrar ou esconder cada série. Toque num mês do gráfico para abrir a telinha dele.</p>
       </section>
 
       <h2 id="months-title">Meses</h2>
@@ -1153,8 +1143,6 @@
           t.reserve += m.reserve;
           t.free += freeOf(m);
         });
-        var pct = t.income > 0 ? (t.reserve / t.income) * 100 : 0;
-
         /* Reserva acumulada é o total que já está na conta (soma
            das duas caixinhas, de todos os meses, sem filtro de
            período), com centavos. Embaixo vai a composição desse
@@ -1165,10 +1153,9 @@
            exatamente o total exibido.
            Guardado de fato é o total na conta menos o rendimento,
            e é esse valor (não a soma das reservas lançadas nos
-           meses) que vale em qualquer texto de "guardados até
-           aqui", para não contradizer a composição acima. Num
-           mês ou período parcial, "guardados" é o que foi lançado
-           naquele recorte. */
+           meses) que vale no % reservado do anel. Num mês ou
+           período parcial, vale o que foi lançado naquele
+           recorte. */
         ensureInvestimentos();
         var invest = investimentos ? currentInvestimentos(investimentos) : null;
         lastInvestTotalCents = invest ? Math.round(invest.total * 100) : null;
@@ -1179,34 +1166,28 @@
         var savedCents = reserveTotalCents - earningsCents;
         var allSelected = isAllSelected();
         var savedShown = allSelected ? savedCents / 100 : t.reserve;
-        var savedShownText = allSelected
-          ? brl.format(Math.abs(savedCents) / 100)
-          : brl0.format(Math.abs(t.reserve));
+        /* O % reservado no centro do anel é sobre o guardado de
+           fato (com todos os meses, total na conta menos o
+           rendimento), nunca sobre o total das caixinhas nem
+           sobre a soma das reservas lançadas: rendimento não é
+           parte do que foi guardado dos proventos. Num recorte
+           parcial, savedShown é o lançado naquele recorte. */
+        var pct = t.income > 0 ? (savedShown / t.income) * 100 : 0;
 
         el("ring-pct").textContent = pctText(pct);
-        var ringPlus = el("ring-plus");
-        ringPlus.classList.toggle("negative", savedShown < 0);
-        var single = entries.length === 1;
-        ringPlus.textContent = savedShown < 0
-          ? savedShownText +
-            (allSelected ? " retirados da reserva até aqui"
-              : single ? " retirados da reserva no mês"
-              : " retirados da reserva no período")
-          : savedShownText +
-            (allSelected ? " guardados até aqui"
-              : single ? " guardados no mês"
-              : " guardados no período");
         el("ring-img").setAttribute("aria-label",
           "Anel de " + periodTitle().toLowerCase() + ": " + pctText(pct) +
           " dos proventos reservados, " +
           pctText(t.income ? (t.fixed / t.income) * 100 : 0) + " em gastos fixos e " +
           pctText(t.income ? (t.free / t.income) * 100 : 0) + " livres.");
 
-        /* Anel em três arcos: gastos fixos, reserva e livre, na ordem. */
+        /* Anel em três arcos: gastos fixos, reserva e livre, na
+           ordem. O arco da reserva usa o mesmo guardado de fato
+           do % no centro, para os dois baterem. */
         var C = 2 * Math.PI * 84;
         var parts = [
           ["arc-fixed", t.fixed],
-          ["arc-reserve", t.reserve],
+          ["arc-reserve", savedShown],
           ["arc-free", Math.max(t.free, 0)]
         ];
         var offset = 0;
@@ -1252,28 +1233,6 @@
               : "<small>média de " + brl0.format(s[2] / count) + " por mês</small>") +
             "</dd></div>";
         }).join("");
-
-        if (!entries.length) {
-          el("hint").textContent = "Nenhum mês selecionado ainda.";
-          return;
-        }
-        var best = entries.reduce(function (a, entry) {
-          return pctOf(entry.m) > pctOf(a) ? entry.m : a;
-        }, entries[0].m);
-        /* Com todos os meses, a frase usa o mesmo guardado de
-           fato do resumo (total na conta menos rendimento), com
-           centavos; num recorte parcial, o lançado no recorte. */
-        el("hint").innerHTML =
-          "De cada <strong>" + brl0.format(t.income) + "</strong> que entraram " +
-          (allSelected ? "até aqui" : entries.length === 1 ? "no mês" : "nos meses selecionados") + ", " +
-          (savedShown < 0
-            ? "<strong>" + savedShownText + "</strong> saíram da reserva."
-            : allSelected
-              ? "<strong>" + savedShownText + "</strong> ficaram guardados."
-              : "<strong>" + savedShownText + "</strong> foram para a reserva.") +
-          (entries.length === 1 ? ""
-            : " O melhor mês foi <strong>" + monthLabelLower(best) + "</strong>, com " +
-              pctText(pctOf(best)) + " reservado.");
       }
 
       /* ---------- Gráfico de barras ---------- */
