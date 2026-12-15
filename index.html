@@ -1157,29 +1157,33 @@
           t.reserve += m.reserve;
           t.free += freeOf(m);
         });
-        /* Reserva acumulada é o total pronto que já está na conta,
-           lido do campo rendimentoAtual do documento (escrito fora
-           do painel, todo dia útil): o painel só mostra, não
-           calcula rendimento nem CDI. Embaixo vai a composição
-           desse total, sem parecer soma: quanto dele é rendimento
-           (também pronto, do mesmo campo) e quanto foi guardado de
-           fato, que é a soma da reserva de todos os meses, sem
-           filtro de período. Editar um mês muda o guardado na
-           hora; o total e o rendimento só mudam quando o campo
-           pronto é atualizado fora do painel. O rendimento só
-           aparece aqui, não nos cartões nem no gráfico.
+        /* Reserva acumulada é o total que está na conta, sempre
+           guardado + rendimento, para a conta fechar na tela a
+           qualquer momento. O guardado é a soma da reserva de
+           todos os meses, sem filtro de período; o rendimento vem
+           pronto do campo rendimentoAtual do documento (escrito
+           fora do painel, todo dia útil): o painel não calcula
+           rendimento nem CDI, e o total gravado nesse campo é só
+           referência de quem atualiza, não o que aparece aqui.
+           Assim criar, editar ou excluir um mês muda o guardado
+           e o total na hora, mesmo sem atualização do rendimento;
+           o rendimento só muda quando o campo pronto é atualizado
+           fora do painel. Embaixo vai a composição do total, sem
+           parecer soma. O rendimento só aparece aqui, não nos
+           cartões nem no gráfico.
            Sem o campo ainda (primeiro acesso depois desta versão),
-           vale a âncora inicial abaixo até ele ser gravado. */
+           vale o rendimento da âncora inicial abaixo até ele ser
+           gravado. */
         var guardado = months.reduce(function (sum, m) {
           return sum + m.reserve;
         }, 0);
         var pronto = rendimentoAtual ||
           (months.length ? RENDIMENTO_FALLBACK : null);
-        var reserveTotal = pronto ? pronto.total : guardado;
         var earnings = pronto ? pronto.rendimento : 0;
-        var reserveTotalCents = Math.round(reserveTotal * 100);
         var earningsCents = Math.round(earnings * 100);
         var guardadoCents = Math.round(guardado * 100);
+        var reserveTotalCents = guardadoCents + earningsCents;
+        var reserveTotal = reserveTotalCents / 100;
         var allSelected = isAllSelected();
         var savedShown = allSelected ? guardadoCents / 100 : t.reserve;
         /* O % reservado no centro do anel é sobre o guardado de
@@ -1447,14 +1451,16 @@
 
       /* ---------- Rendimento pronto (só leitura) ----------
          O painel não calcula rendimento: sem CDI, sem tetos de
-         caixinha, sem simulação por dia útil. O total na conta e
-         quanto dele é rendimento vêm prontos do campo
-         rendimentoAtual { total, rendimento, atualizadoEm } do
-         documento financeiro/{uid}, escrito fora do painel todo
-         dia útil. Aqui ele só é lido e mostrado na Reserva
-         acumulada do resumo; o guardado exibido ao lado é a soma
-         da reserva de todos os meses. Salvar meses usa merge e
-         nunca sobrescreve esse campo.
+         caixinha, sem simulação por dia útil. Quanto do total é
+         rendimento vem pronto do campo rendimentoAtual
+         { total, rendimento, atualizadoEm } do documento
+         financeiro/{uid}, escrito fora do painel todo dia útil.
+         Desse campo, só o rendimento manda na tela: o total
+         exibido na Reserva acumulada é sempre guardado (soma da
+         reserva de todos os meses) + rendimento, então mexer
+         num mês muda o total na hora; o total gravado no campo
+         é só referência de quem faz a atualização externa.
+         Salvar meses usa merge e nunca sobrescreve esse campo.
          Enquanto o campo não existe num documento que já tem
          meses, vale a âncora inicial abaixo e ela é gravada no
          documento no primeiro acesso, para as próximas
@@ -1466,14 +1472,15 @@
 
       function validRendimentoAtual(raw) {
         if (!raw || typeof raw !== "object") return null;
-        if (raw.total === null || raw.total === undefined || raw.total === "" ||
-            raw.rendimento === null || raw.rendimento === undefined ||
+        /* Só o rendimento é obrigatório: é ele que manda na tela.
+           O total do campo é referência externa e pode faltar. */
+        if (raw.rendimento === null || raw.rendimento === undefined ||
             raw.rendimento === "") return null;
-        var total = Number(raw.total);
         var rendimento = Number(raw.rendimento);
-        if (!isFinite(total) || !isFinite(rendimento)) return null;
+        if (!isFinite(rendimento)) return null;
+        var total = Number(raw.total);
         return {
-          total: total,
+          total: isFinite(total) ? total : null,
           rendimento: rendimento,
           atualizadoEm: raw.atualizadoEm || null
         };
