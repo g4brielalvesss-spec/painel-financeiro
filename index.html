@@ -1166,8 +1166,8 @@
            são fechados em centavos para a composição somar
            exatamente o total exibido.
            Guardado de fato é o total na conta menos o rendimento,
-           e é esse valor (não a soma das reservas lançadas nos
-           meses) que vale no % reservado do anel. Num mês ou
+           igual à soma das reservas lançadas nos meses, e é esse
+           valor que vale no % reservado do anel. Num mês ou
            período parcial, vale o que foi lançado naquele
            recorte. */
         ensureInvestimentos();
@@ -1182,10 +1182,10 @@
         var savedShown = allSelected ? savedCents / 100 : t.reserve;
         /* O % reservado no centro do anel é sobre o guardado de
            fato (com todos os meses, total na conta menos o
-           rendimento), nunca sobre o total das caixinhas nem
-           sobre a soma das reservas lançadas: rendimento não é
-           parte do que foi guardado dos proventos. Num recorte
-           parcial, savedShown é o lançado naquele recorte. */
+           rendimento, igual à soma das reservas lançadas), nunca
+           sobre o total das caixinhas: rendimento não é parte do
+           que foi guardado dos proventos. Num recorte parcial,
+           savedShown é o lançado naquele recorte. */
         var pct = t.income > 0 ? (savedShown / t.income) * 100 : 0;
 
         el("ring-pct").textContent = pctText(pct);
@@ -1445,13 +1445,20 @@
       }
 
       /* ---------- Investimentos: Cofrinhos do Mercado Pago ----------
-         Sem nenhum campo para preencher: o dinheiro investido de
-         fato é a soma da reserva de todos os meses. Tirar valor da
-         reserva de um mês (dezembro, por exemplo) reduz o total na
-         conta e o quanto foi guardado nesse mesmo valor na hora, e
-         a partir do dia seguinte o rendimento conta só sobre o que
-         ficou; guardar mais num mês entra como depósito. O
-         rendimento que já aconteceu não some com a retirada.
+         Sem nenhum campo para preencher: o dinheiro guardado de
+         fato é a soma da reserva de todos os meses, e o total na
+         conta é esse guardado mais o rendimento acumulado. Mexer
+         na reserva do mês mais atual (ou criar um mês novo) é
+         depósito ou retirada de verdade: o total na conta e o
+         guardado se movem juntos nesse valor, o rendimento que já
+         aconteceu não some, e a partir do dia seguinte ele conta
+         só sobre o que ficou. Já corrigir a reserva de um mês
+         antigo é só reclassificação entre guardado e rendimento
+         (por exemplo, separar rendimento que tinha sido lançado
+         como reserva): o total na conta não se mexe, só a
+         composição dele muda. Sem essa distinção, separar o
+         rendimento dos meses antigos descontava o mesmo valor do
+         total uma segunda vez, como saque.
          Na tela não há bloco de Investimentos nem rendimento por
          mês: só no resumo geral, a Reserva acumulada mostra o
          total que já está na conta (a soma das duas caixinhas) e,
@@ -1470,11 +1477,13 @@
          não rendem nem acumulam, o saldo fica parado e volta a
          subir no próximo dia útil.
          O que fica salvo é só uma âncora interna (saldos das
-         caixinhas numa data e a soma das reservas naquela data);
-         quando a soma das reservas muda, a âncora é refeita no
-         momento da mudança, já com o depósito ou a retirada
-         aplicados, para o rendimento seguinte contar sobre o
-         saldo restante. Retirada sai primeiro da caixinha comum,
+         caixinhas numa data, a soma das reservas e a reserva de
+         cada mês naquela data); é esse retrato por mês que permite
+         saber se uma mudança veio do mês mais atual (depósito ou
+         retirada, que move o total e refaz a âncora no momento da
+         mudança, para o rendimento seguinte contar sobre o saldo
+         restante) ou de um mês antigo (reclassificação, que não
+         move o total). Retirada sai primeiro da caixinha comum,
          preservando a de 130%; depósito entra na comum. */
       var investimentos = null;
       var VIRADA_FIM = new Date(2027, 1, 11, 23, 59, 59);
@@ -1505,7 +1514,22 @@
           rendimentoAjuste: raw.rendimentoAjuste === null ||
             raw.rendimentoAjuste === undefined ||
             !isFinite(Number(raw.rendimentoAjuste))
-            ? null : Number(raw.rendimentoAjuste)
+            ? null : Number(raw.rendimentoAjuste),
+          /* Retrato da reserva de cada mês na data da âncora
+             ("ano-mês" -> valor); null = âncora antiga, sem o
+             retrato, e a próxima mudança ainda não dá para
+             decompor por mês. */
+          reservasBase: raw.reservasBase &&
+            typeof raw.reservasBase === "object" &&
+            !Array.isArray(raw.reservasBase)
+            ? Object.keys(raw.reservasBase).reduce(function (acc, k) {
+                if (/^\d+-\d{1,2}$/.test(k) &&
+                    isFinite(Number(raw.reservasBase[k]))) {
+                  acc[k] = Number(raw.reservasBase[k]);
+                }
+                return acc;
+              }, {})
+            : null
         };
       }
 
@@ -1513,6 +1537,17 @@
          meses, sem filtro de período. */
       function principalNow() {
         return months.reduce(function (sum, m) { return sum + m.reserve; }, 0);
+      }
+
+      /* Retrato atual da reserva de cada mês, para a âncora. */
+      function reservasSnapshot() {
+        var snap = {};
+        months.forEach(function (m) { snap[monthKey(m)] = m.reserve; });
+        return snap;
+      }
+      function monthKeyIndex(key) {
+        var parts = String(key).split("-");
+        return Number(parts[0]) * 12 + Number(parts[1]);
       }
 
       /* Feriados nacionais: datas fixas mais Carnaval, Sexta-feira
@@ -1592,11 +1627,15 @@
         var principal = principalNow();
         /* Rendimento exibido: o bruto da âncora (total menos a
            soma das reservas) mais o ajuste da estimativa
-           retroativa. Depósito e retirada movem total e soma das
-           reservas juntos, então não apagam o rendimento que já
-           aconteceu; o ganho de cada dia útil soma no total e na
-           parte de rendimento, já sobre o saldo que ficou. O
-           guardado é o resto do total: total menos rendimento. */
+           retroativa, que a recalibração zera quando a separação
+           do rendimento entra nas reservas dos meses. Depósito e
+           retirada movem total e soma das reservas juntos, então
+           não apagam o rendimento que já aconteceu; correção em
+           mês antigo move só a soma das reservas, então muda a
+           composição sem mexer no total; o ganho de cada dia útil
+           soma no total e na parte de rendimento, já sobre o saldo
+           que ficou. O guardado é o resto do total: total menos
+           rendimento, igual à soma das reservas dos meses. */
         var earnings = comum + virada - principal +
           (inv.rendimentoAjuste || 0);
         return {
@@ -1614,10 +1653,14 @@
          nova), o saldo começa igual à soma das reservas, tudo na
          caixinha comum e rendimento zerado. Âncora antiga, sem a
          soma das reservas da época, adota a soma atual: o total
-         não muda e a diferença vira o rendimento até aqui. Se a
-         soma mudou desde a âncora, a diferença é depósito ou
-         retirada e entra/sai do saldo agora, refazendo a âncora
-         neste momento. */
+         não muda e a diferença vira o rendimento até aqui.
+         Mudança desde a âncora é decomposta pelo retrato por mês:
+         mês mais atual e mês novo são depósito ou retirada e
+         movem o total na conta; mês antigo é reclassificação
+         entre guardado e rendimento e não move o total. Âncora
+         antiga sem o retrato não dá para decompor: a diferença
+         entra como depósito/retirada, como antes, e o retrato
+         passa a existir daí em diante. */
       function ensureInvestimentos() {
         if (!investimentos && !months.length) return;
         var principal = principalNow();
@@ -1629,7 +1672,8 @@
             cdiUltimo: cdiAnnual,
             cdiData: cdiData,
             baseEm: Date.now(),
-            rendimentoAjuste: 0
+            rendimentoAjuste: 0,
+            reservasBase: reservasSnapshot()
           };
           scheduleSave();
           return;
@@ -1663,26 +1707,103 @@
           investimentos.principalBase = principal;
           changed = true;
         }
-        var delta = principal - investimentos.principalBase;
-        if (Math.abs(delta) >= 0.005) {
+        /* Recalibração do bug de 15/12/2026: as reservas dos meses
+           foram reduzidas em R$ 930,82 no total (de R$ 21.057,91
+           para R$ 20.127,09) para separar o rendimento que estava
+           lançado como reserva, mas a âncora tratou a redução como
+           saque e o total na conta caiu de R$ 21.067,55 para
+           R$ 20.136,73, descontando os R$ 930,82 duas vezes (o
+           guardado exibido caiu para R$ 19.196,27). Com as reservas
+           já somando o guardado de fato, o ajuste não tem mais
+           papel: ele é zerado e, se o saque indevido já tiver sido
+           aplicado à âncora, os R$ 930,82 voltam para a caixinha
+           comum. Resultado: total R$ 21.067,55, rendimento
+           R$ 940,46 e guardado R$ 20.127,09, igual à soma das
+           reservas, mais o ganho dos dias úteis desde a âncora. */
+        var anchorTotal = investimentos.comum + investimentos.virada;
+        if (Math.abs((investimentos.rendimentoAjuste || 0) - 930.82) < 0.05 &&
+            Math.abs(principal - 20127.09) < 0.05) {
+          if (Math.abs(investimentos.principalBase - 20127.09) < 0.05 &&
+              Math.abs(anchorTotal - 20136.73) < 0.05) {
+            investimentos.comum += 930.82;
+            investimentos.rendimentoAjuste = 0;
+            investimentos.reservasBase = reservasSnapshot();
+            changed = true;
+          } else if (Math.abs(investimentos.principalBase - 21057.91) < 0.05 &&
+                     Math.abs(anchorTotal - 21067.55) < 0.05) {
+            investimentos.rendimentoAjuste = 0;
+            investimentos.principalBase = principal;
+            investimentos.reservasBase = reservasSnapshot();
+            changed = true;
+          }
+        }
+        /* Decompõe a mudança das reservas desde a âncora:
+           flowDelta é depósito/retirada (mês mais atual, mês novo
+           no fim da linha do tempo ou exclusão do mês mais atual)
+           e move o total; reclassDelta é correção em mês antigo
+           (inclusive mês antigo excluído ou inserido) e só muda a
+           composição entre guardado e rendimento. */
+        var flowDelta = 0;
+        var reclassDelta = 0;
+        if (!months.length || !investimentos.reservasBase) {
+          flowDelta = principal - investimentos.principalBase;
+        } else {
+          var latest = lastMonth();
+          var latestKey = monthKey(latest);
+          var latestIndex = latest.year * 12 + latest.month;
+          var seen = {};
+          months.forEach(function (m) {
+            var key = monthKey(m);
+            seen[key] = true;
+            var base = investimentos.reservasBase[key];
+            if (base === undefined) {
+              if (key === latestKey) flowDelta += m.reserve;
+              else reclassDelta += m.reserve;
+            } else if (key === latestKey) {
+              flowDelta += m.reserve - base;
+            } else {
+              reclassDelta += m.reserve - base;
+            }
+          });
+          Object.keys(investimentos.reservasBase).forEach(function (key) {
+            if (seen[key]) return;
+            var d = -investimentos.reservasBase[key];
+            if (monthKeyIndex(key) > latestIndex) flowDelta += d;
+            else reclassDelta += d;
+          });
+        }
+        if (Math.abs(flowDelta) >= 0.005) {
           var c = currentInvestimentos(investimentos);
           var comum = c.comum, virada = c.virada;
-          if (delta > 0) {
-            comum += delta;
+          if (flowDelta > 0) {
+            comum += flowDelta;
           } else {
-            var take = Math.min(comum, -delta);
+            var take = Math.min(comum, -flowDelta);
             comum -= take;
-            virada = Math.max(virada - (-delta - take), 0);
+            virada = Math.max(virada - (-flowDelta - take), 0);
           }
-          investimentos = {
-            comum: comum,
-            virada: virada,
-            principalBase: principal,
-            cdiUltimo: investimentos.cdiUltimo || cdiAnnual,
-            cdiData: investimentos.cdiData || cdiData,
-            baseEm: Date.now(),
-            rendimentoAjuste: investimentos.rendimentoAjuste || 0
-          };
+          investimentos.comum = comum;
+          investimentos.virada = virada;
+          investimentos.baseEm = Date.now();
+          changed = true;
+        }
+        if (Math.abs(reclassDelta) >= 0.005) {
+          /* Separar rendimento em mês antigo com o ajuste da
+             calibração ainda presente consome o ajuste primeiro,
+             para o rendimento exibido não contar a mesma separação
+             duas vezes; sem ajuste, a redução da reserva antiga
+             vira rendimento na composição, com o total parado. */
+          if (reclassDelta < 0) {
+            investimentos.rendimentoAjuste = Math.max(
+              (investimentos.rendimentoAjuste || 0) + reclassDelta, 0);
+          }
+          changed = true;
+        }
+        if (Math.abs(flowDelta) >= 0.005 ||
+            Math.abs(reclassDelta) >= 0.005 ||
+            !investimentos.reservasBase) {
+          investimentos.principalBase = principal;
+          investimentos.reservasBase = reservasSnapshot();
           changed = true;
         }
         if (changed) scheduleSave();
@@ -2106,7 +2227,7 @@
         },
         {
           title: "Reserva acumulada",
-          body: "No resumo, a Reserva acumulada mostra o total que está na conta e, embaixo, a composição dele: quanto desse total é rendimento e quanto você guardou de fato. O rendimento já está dentro do total e se atualiza sozinho em dias úteis, com o CDI buscado automaticamente. Tirar valor da reserva de um mês reduz o total e o guardado, e o rendimento passa a contar sobre o que ficou.",
+          body: "No resumo, a Reserva acumulada mostra o total que está na conta e, embaixo, a composição dele: quanto desse total é rendimento e quanto você guardou de fato, que é a soma das reservas dos meses. O rendimento já está dentro do total e se atualiza sozinho em dias úteis, com o CDI buscado automaticamente. Tirar valor da reserva do mês mais atual reduz o total e o guardado; corrigir a reserva de um mês antigo só muda a composição entre guardado e rendimento, sem mexer no total da conta.",
           visual:
             '<span class="chip on">Saldo total</span>' +
             '<span class="chip" style="color: var(--earnings-text); font-weight: 600">rendimento incluído</span>'
