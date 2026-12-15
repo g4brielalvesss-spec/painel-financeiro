@@ -684,9 +684,7 @@
             <div class="ring" role="img" id="ring-img" aria-label="">
               <svg viewBox="0 0 200 200" aria-hidden="true">
                 <circle cx="100" cy="100" r="84" fill="none" stroke="var(--track)" stroke-width="18" />
-                <circle class="arc" id="arc-fixed" cx="100" cy="100" r="84" fill="none" stroke="var(--fixed)" stroke-width="18" />
                 <circle class="arc" id="arc-reserve" cx="100" cy="100" r="84" fill="none" stroke="var(--reserve)" stroke-width="18" />
-                <circle class="arc" id="arc-free" cx="100" cy="100" r="84" fill="none" stroke="var(--free)" stroke-width="18" />
               </svg>
               <div class="center">
                 <span class="pct" id="ring-pct">–</span>
@@ -1177,31 +1175,20 @@
         el("ring-pct").textContent = pctText(pct);
         el("ring-img").setAttribute("aria-label",
           "Anel de " + periodTitle().toLowerCase() + ": " + pctText(pct) +
-          " dos proventos reservados, " +
-          pctText(t.income ? (t.fixed / t.income) * 100 : 0) + " em gastos fixos e " +
-          pctText(t.income ? (t.free / t.income) * 100 : 0) + " livres.");
+          " dos proventos reservados.");
 
-        /* Anel em três arcos: gastos fixos, reserva e livre, na
-           ordem. O arco da reserva usa o mesmo guardado de fato
-           do % no centro, para os dois baterem. */
+        /* Anel só com a parte reservada em verde, a partir do
+           topo; todo o resto é o trilho neutro, sem fatias de
+           gastos fixos ou livre. O arco usa o mesmo guardado de
+           fato do % no centro, para os dois baterem. Reserva
+           negativa não vira arco (o % no centro mostra o sinal)
+           e o arco nunca passa do fim do anel. */
         var C = 2 * Math.PI * 84;
-        var parts = [
-          ["arc-fixed", t.fixed],
-          ["arc-reserve", savedShown],
-          ["arc-free", Math.max(t.free, 0)]
-        ];
-        var offset = 0;
-        parts.forEach(function (p) {
-          /* Reserva negativa não vira arco (o % no centro mostra o
-             sinal) e nenhum arco passa do fim do anel: com reserva
-             negativa o livre passa dos proventos menos os fixos. */
-          var frac = t.income > 0
-            ? Math.max(0, Math.min(p[1] / t.income, 1 - offset)) : 0;
-          var arc = el(p[0]);
-          arc.setAttribute("stroke-dasharray", (frac * C) + " " + C);
-          arc.setAttribute("stroke-dashoffset", String(-offset * C));
-          offset += frac;
-        });
+        var frac = t.income > 0
+          ? Math.max(0, Math.min(savedShown / t.income, 1)) : 0;
+        var arc = el("arc-reserve");
+        arc.setAttribute("stroke-dasharray", (frac * C) + " " + C);
+        arc.setAttribute("stroke-dashoffset", "0");
 
         var stats = [
           ["Proventos", "var(--income)", t.income],
