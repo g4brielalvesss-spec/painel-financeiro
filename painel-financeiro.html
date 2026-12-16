@@ -1,0 +1,2300 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Painel de controle financeiro mensal: proventos, gastos fixos, reserva e valor livre por mês, com login e sincronização entre aparelhos." />
+    <link rel="icon" href="data:," />
+    <title>Painel Financeiro</title>
+    <style>
+      /* Mesma estética do Painel da Graduação: minimalista estilo
+         Apple/Google, cartões arredondados, tipografia grande do sistema
+         e a paleta vibrante aprovada. Aqui: proventos roxo (cor primária),
+         gastos fixos amarelo vivo, reserva verde menta, rendimento
+         no mesmo verde menta da reserva, só na linha embaixo da Reserva acumulada no
+         resumo (não aparece nos cartões nem no gráfico) e livre cinza
+         azulado. O vermelho é exclusivo da reserva negativa: barra
+         abaixo do zero, valor e % no cartão do mês, telinha e
+         comparação. As variantes "-text" são os mesmos tons ajustados só
+         para texto pequeno ficar legível nos dois temas. */
+      :root {
+        color-scheme: light dark;
+        --bg: #f5f5f7;
+        --surface: #ffffff;
+        --text: #1d1d1f;
+        --dim: #6e6e73;
+        --border: rgba(0, 0, 0, 0.06);
+        --accent: #8b5cff;
+        --accent-text: #7a4dff;
+        --on-accent: #ffffff;
+        --income: #8b5cff;
+        --income-text: #7a4dff;
+        --fixed: #ffc93c;
+        --fixed-text: #96690a;
+        --reserve: #7fe85f;
+        --reserve-text: #2f7d1f;
+        --earnings-text: #2f7d1f;
+        --negative: #ff3b30;
+        --negative-text: #d70015;
+        --free: #93a9bc;
+        --free-text: #5d7488;
+        --track: #e8eef2;
+        --shadow: 0 4px 24px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04);
+        --radius: 28px;
+        /* Escala tipográfica compartilhada com o Painel da Graduação
+           (mesmos papéis e tamanhos nos dois sites), um degrau abaixo
+           da escala antiga: título da página, título de seção, título
+           de card, percentual do card, linhas de detalhe do card,
+           texto secundário/legenda, botões e campos. */
+        --fs-page: 2rem;
+        --fs-section: 1.3125rem;
+        --fs-card-title: 0.9375rem;
+        --fs-card-pct: 0.8125rem;
+        --fs-card-detail: 0.75rem;
+        --fs-secondary: 0.8125rem;
+        --fs-caption: 0.75rem;
+        --fs-button: 0.8125rem;
+        --fs-field: 1rem;
+        --fs-body: 0.9375rem;
+        --fs-stat: 1.5rem;
+        --fs-ring: 2.5rem;
+        --fs-sheet-title: 1.5rem;
+        --fs-sheet-value: 1.3125rem;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #000000;
+          --surface: #1c1c1e;
+          --text: #f5f5f7;
+          --dim: #98989f;
+          --border: rgba(255, 255, 255, 0.08);
+          --accent: #8b5cff;
+          --accent-text: #a581ff;
+          --on-accent: #ffffff;
+          --income: #8b5cff;
+          --income-text: #a581ff;
+          --fixed: #ffc93c;
+          --fixed-text: #ffc93c;
+          --reserve: #7fe85f;
+          --reserve-text: #7fe85f;
+          --earnings-text: #7fe85f;
+          --negative: #ff453a;
+          --negative-text: #ff6961;
+          --free: #93a9bc;
+          --free-text: #a9bfd1;
+          --track: #2e343a;
+          --shadow: none;
+        }
+      }
+
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.45;
+        font-size: var(--fs-body);
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      button, input { font: inherit; }
+      button { cursor: pointer; min-height: 2.25rem; }
+      input { min-height: 2.25rem; }
+      [hidden] { display: none !important; }
+
+      .wrap { max-width: 80rem; margin: 0 auto; padding: 2rem 1rem 3.5rem; }
+      @media (min-width: 640px) { .wrap { padding: 2.75rem 1.25rem 3.5rem; } }
+      @media (min-width: 1280px) { .wrap { padding-left: 1.5rem; padding-right: 1.5rem; } }
+
+      /* ---------- Cabeçalho ---------- */
+      .head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem 1.5rem; }
+      .head .titles { flex: 1; min-width: min(100%, 18rem); }
+      h1 { margin: 0; font-size: var(--fs-page); font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
+      @media (min-width: 640px) { h1 { font-size: 2.5rem; } }
+      .subtitle { margin: 0.375rem 0 0; font-size: 1rem; color: var(--dim); }
+      .btn-ghost {
+        border: 0; border-radius: 999px; padding: 0.45rem 1.1rem;
+        background: var(--surface); color: var(--dim); font-size: var(--fs-button); font-weight: 500;
+        box-shadow: var(--shadow);
+      }
+      .btn-ghost:hover { color: var(--text); }
+      .chip:focus-visible, .add-card:focus-visible, .chart-legend button:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px;
+      }
+
+      /* ---------- Filtro de período ---------- */
+      .filters {
+        margin-top: 2.25rem; display: flex; flex-wrap: wrap;
+        align-items: flex-end; justify-content: space-between; gap: 1rem 1.5rem;
+      }
+      .period-meta { min-width: min(100%, 14rem); }
+      .filter-label { display: block; font-size: var(--fs-secondary); font-weight: 500; color: var(--dim); }
+      .period-title {
+        display: block; margin-top: 0.125rem;
+        font-size: var(--fs-section); font-weight: 600; letter-spacing: -0.02em; line-height: 1.15;
+      }
+      .period-count { display: block; margin-top: 0.125rem; font-size: var(--fs-secondary); color: var(--dim); }
+      .chip {
+        border: 0; border-radius: 999px; padding: 0.45rem 0.95rem;
+        background: var(--surface); color: var(--dim);
+        font-size: var(--fs-button); font-weight: 500; box-shadow: var(--shadow);
+      }
+      .chip:hover { color: var(--text); }
+      .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+      /* Botão que abre a seleção livre de meses, com a contagem do
+         que está selecionado. */
+      .filter-btn {
+        display: inline-flex; align-items: center; gap: 0.6rem;
+        border: 0; border-radius: 999px; padding: 0.5rem 0.65rem 0.5rem 1.1rem;
+        background: var(--surface); color: var(--text);
+        font-size: var(--fs-button); font-weight: 600; box-shadow: var(--shadow);
+      }
+      .filter-btn .filter-count {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-width: 1.5rem; height: 1.5rem; padding: 0 0.45rem;
+        border-radius: 999px; background: var(--accent); color: var(--on-accent);
+        font-size: var(--fs-caption); font-weight: 600;
+      }
+      .filter-btn .chev { color: var(--dim); font-size: var(--fs-section); font-weight: 400; line-height: 1; padding-right: 0.35rem; }
+      .filter-btn:hover .chev { color: var(--accent-text); }
+      .filter-btn:focus-visible, .year-toggle:focus-visible,
+      .picker-shortcuts .chip:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px;
+      }
+
+      /* ---------- Seleção de meses (folha do filtro) ---------- */
+      .picker-sheet { max-width: 34rem; }
+      .picker-summary { margin-top: 1.25rem; }
+      .picker-summary-text { margin: 0; font-size: var(--fs-secondary); font-weight: 500; color: var(--dim); }
+      .picker-summary-pills {
+        margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.35rem;
+        max-height: 5.5rem; overflow-y: auto;
+      }
+      .summary-pill {
+        border-radius: 999px; background: var(--track); color: var(--text);
+        padding: 0.25rem 0.65rem; font-size: var(--fs-caption); font-weight: 500;
+        white-space: nowrap;
+      }
+      .picker-shortcuts { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+      .picker-shortcuts .chip { background: var(--track); color: var(--text); box-shadow: none; }
+      .picker-hint {
+        margin: 0.875rem 0 0; font-size: var(--fs-secondary);
+        font-weight: 500; color: var(--fixed-text);
+      }
+      .year-group { margin-top: 1.375rem; }
+      .year-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+        margin-bottom: 0.5rem;
+      }
+      .year-head h4 { margin: 0; font-size: var(--fs-card-title); font-weight: 600; }
+      .year-toggle {
+        border: 0; background: none; color: var(--accent-text);
+        font-size: var(--fs-button); font-weight: 500; padding: 0.35rem 0.5rem;
+      }
+      .month-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; }
+      .month-option {
+        display: flex; align-items: center; gap: 0.55rem;
+        min-height: 2.75rem; padding: 0.6rem 0.75rem;
+        border: 1px solid var(--border); border-radius: 1rem; cursor: pointer;
+      }
+      .month-option:has(input:checked) {
+        background: color-mix(in srgb, var(--accent) 13%, transparent);
+        border-color: var(--accent);
+      }
+      .month-option input[type="checkbox"] {
+        width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; flex: none;
+        accent-color: var(--accent); cursor: pointer;
+      }
+      .month-option .mo-name { flex: 1; min-width: 0; font-size: var(--fs-card-title); font-weight: 500; white-space: nowrap; }
+      .month-option .mo-pct { font-size: var(--fs-card-pct); color: var(--reserve-text); white-space: nowrap; }
+      .month-option .mo-pct.negative { color: var(--negative-text); font-weight: 600; }
+      .picker-nav {
+        position: sticky; bottom: 0; z-index: 1;
+        margin-top: 1.25rem; padding: 1rem 0 1.25rem;
+        display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+        background: var(--surface);
+      }
+      .picker-nav .picker-footer-count { font-size: var(--fs-secondary); color: var(--dim); }
+
+      /* ---------- Cartão principal do período ---------- */
+      .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
+      .hero { margin-top: 1.25rem; padding: 1.75rem; }
+      @media (min-width: 640px) { .hero { padding: 2.5rem; } }
+      .hero-in { display: flex; flex-direction: column; align-items: center; gap: 2.5rem; }
+      @media (min-width: 640px) { .hero-in { flex-direction: row; gap: 3.5rem; } }
+      .ring-box { display: flex; flex-direction: column; align-items: center; flex: none; }
+      .ring { position: relative; width: 13rem; height: 13rem; }
+      .ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+      .ring .arc { transition: stroke-dasharray 0.5s ease, stroke-dashoffset 0.5s ease; }
+      .ring .center {
+        position: absolute; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+      }
+      .ring .pct { font-size: var(--fs-ring); font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+      .ring .lbl { margin-top: 0.25rem; font-size: var(--fs-caption); font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; color: var(--dim); }
+      .hero-side {
+        width: 100%; flex: 1;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 1.75rem 2rem;
+      }
+      .stats { display: contents; }
+      .stat dt { display: flex; align-items: center; gap: 0.5rem; font-size: var(--fs-secondary); font-weight: 500; color: var(--dim); }
+      .stat .dot { width: 0.625rem; height: 0.625rem; border-radius: 50%; flex: none; }
+      /* Com os centavos reais, o valor fica mais largo: no celular
+         a fonte acompanha a largura da tela para "R$ 60.369,12"
+         caber na coluna sem quebrar nem vazar. */
+      .stat dd { margin: 0.25rem 0 0; font-size: clamp(1.125rem, 5vw, var(--fs-stat)); font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+      @media (min-width: 640px) { .stat dd { font-size: 1.375rem; } }
+      @media (min-width: 900px) { .stat dd { font-size: 1.625rem; } }
+      .stat dd small { display: block; margin-top: 0.125rem; font-size: var(--fs-secondary); font-weight: 400; letter-spacing: normal; color: var(--dim); }
+      .stat dd.reserve-negative { color: var(--negative-text); }
+      /* Reserva acumulada: o total que está na conta e, embaixo,
+         a composição dele: quanto desse total é rendimento (na
+         cor do rendimento) e quanto foi guardado de fato. Sem
+         sinal de mais: o rendimento já está dentro do total. */
+      .stat dd .na-conta {
+        font-size: var(--fs-secondary); font-weight: 500;
+        letter-spacing: normal; color: var(--dim); white-space: nowrap;
+      }
+      .stat dd small.reserve-earnings { color: var(--earnings-text); font-weight: 500; }
+      .stat dd small.reserve-earnings.negative { color: var(--negative-text); }
+      .stat dd small.reserve-saved strong { color: var(--text); font-weight: 600; }
+
+      /* ---------- Gráfico do período ---------- */
+      h2 { margin: 2.75rem 0 0; font-size: var(--fs-section); font-weight: 600; letter-spacing: -0.02em; }
+      .section-sub { margin: 0.375rem 0 0; color: var(--dim); }
+      .chart-card { margin-top: 1.25rem; padding: 1.5rem 1rem 1rem; }
+      @media (min-width: 640px) { .chart-card { padding: 2rem 2rem 1.25rem; } }
+      .chart-legend {
+        display: flex; flex-wrap: wrap; gap: 0.375rem 0.5rem;
+        font-size: var(--fs-button); font-weight: 500; color: var(--dim);
+      }
+      /* Cada item da legenda é um botão que liga/desliga a série no
+         gráfico; desligada, fica apagada. */
+      .chart-legend button {
+        display: inline-flex; align-items: center; gap: 0.45rem;
+        border: 0; border-radius: 999px; padding: 0.4rem 0.85rem;
+        background: var(--track); color: var(--text); font: inherit;
+      }
+      .chart-legend button:hover { color: var(--text); }
+      .chart-legend button[aria-pressed="false"] {
+        background: transparent; color: var(--dim); opacity: 0.55;
+      }
+      .chart-legend button[aria-pressed="false"] i { filter: grayscale(1); }
+      .chart-legend i { width: 0.625rem; height: 0.625rem; border-radius: 3px; flex: none; }
+      .chart { margin-top: 1rem; }
+      .chart svg { display: block; width: 100%; height: auto; }
+      .chart .grid-line { stroke: var(--border); stroke-width: 1; }
+      .chart .zero-line { stroke: var(--dim); stroke-width: 1; opacity: 0.55; }
+      .chart .axis-label { fill: var(--dim); font-size: 11px; }
+      .chart .month-label { fill: var(--dim); font-size: 11px; font-weight: 500; }
+      .chart .cbar { transition: y 0.4s ease, height 0.4s ease; }
+      .chart .hit { fill: transparent; cursor: pointer; }
+      .chart .hit:hover + .month-label, .chart g.month:hover .month-label { fill: var(--text); }
+      .chart-note { margin: 0.75rem 0 0.5rem; font-size: var(--fs-caption); color: var(--dim); text-align: center; }
+
+      /* ---------- Meses ---------- */
+      .months { margin-top: 1.25rem; display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; }
+      @media (min-width: 640px) { .months { grid-template-columns: repeat(3, 1fr); gap: 1rem; } }
+      @media (min-width: 960px) { .months { grid-template-columns: repeat(4, 1fr); } }
+      @media (min-width: 1280px) { .months { grid-template-columns: repeat(5, 1fr); } }
+      .mcard {
+        background: var(--surface); border: 0; border-radius: 1.5rem; box-shadow: var(--shadow);
+        padding: 1rem; width: 100%; text-align: left; color: inherit; font: inherit;
+      }
+      @media (min-width: 640px) { .mcard { padding: 1.25rem; } }
+      .mcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      /* Mesma estética dos cartões de período do Painel da Graduação:
+         título à esquerda com o percentual à direita na mesma linha,
+         barra fina e linhas curtas coloridas embaixo, sem número
+         gigante. O percentual é o reservado do mês. */
+      .mcard .top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+      .mcard .name-wrap { display: inline-flex; align-items: baseline; gap: 0.375rem; min-width: 0; }
+      .mcard .name { font-size: var(--fs-card-title); font-weight: 600; white-space: nowrap; }
+      .mcard .year { font-size: var(--fs-card-pct); color: var(--dim); }
+      .mcard .top-right { display: inline-flex; align-items: center; gap: 0.25rem; flex: none; }
+      .mcard .chev { color: var(--dim); font-size: var(--fs-section); font-weight: 400; line-height: 1; }
+      .mcard:hover .chev { color: var(--accent-text); }
+      /* O percentual é o reservado, então usa a cor da reserva
+         (verde menta; vermelho exclusivo quando negativa, abaixo). */
+      .mcard .pct-inline { font-size: var(--fs-card-pct); color: var(--reserve-text); display: none; }
+      .mcard .pct-below { display: block; margin-top: 0.125rem; font-size: var(--fs-card-pct); color: var(--reserve-text); }
+      .mcard .pct-inline.negative, .mcard .pct-below.negative { color: var(--negative-text); font-weight: 600; }
+      @media (min-width: 480px) {
+        .mcard .pct-inline { display: inline; }
+        .mcard .pct-below { display: none; }
+      }
+      .bar { margin-top: 0.75rem; display: flex; height: 0.375rem; overflow: hidden; border-radius: 999px; background: var(--track); }
+      .bar i { display: block; height: 100%; transition: width 0.5s ease; }
+      .bar .b-fixed { background: var(--fixed); }
+      .bar .b-reserve { background: var(--reserve); }
+      .bar .b-free { background: var(--free); }
+      /* Linhas curtas na cor de cada série, como na legenda dos
+         cartões de período da graduação: pontinho, nome e valor. */
+      .legend {
+        margin-top: 0.625rem; display: flex; flex-direction: column;
+        gap: 0.3rem; font-size: var(--fs-card-detail); line-height: 1.35;
+      }
+      .legend .l-row {
+        display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem;
+      }
+      .legend .l-name {
+        display: inline-flex; align-items: center; gap: 0.4rem;
+        font-weight: 500; white-space: nowrap;
+      }
+      .legend i { width: 0.4375rem; height: 0.4375rem; border-radius: 50%; flex: none; }
+      .legend .l-value { font-weight: 600; text-align: right; white-space: nowrap; letter-spacing: -0.02em; }
+      /* No celular o cartão é estreito (2 por linha) e o valor vai
+         com os centavos reais: a legenda acompanha a largura da
+         tela para nome e valor caberem na mesma linha sem vazar. */
+      @media (max-width: 639px) {
+        .mcard { padding: 0.875rem; }
+        .legend { font-size: clamp(0.625rem, 2.75vw, 0.6875rem); letter-spacing: -0.01em; }
+        .legend .l-row { gap: 0.375rem; }
+        .legend .l-name { gap: 0.3rem; }
+      }
+      /* Tela bem estreita: o valor desce para a linha de baixo,
+         alinhado à direita, em vez de espremer a fonte. */
+      @media (max-width: 359px) {
+        .legend .l-row { flex-wrap: wrap; }
+        .legend .l-value { margin-left: auto; }
+      }
+      .legend .l-income { color: var(--income-text); }
+      .legend .l-income i { background: var(--income); }
+      .legend .l-fixed { color: var(--fixed-text); }
+      .legend .l-fixed i { background: var(--fixed); }
+      .legend .l-reserve { color: var(--reserve-text); }
+      .legend .l-reserve i { background: var(--reserve); }
+      .legend .l-reserve.negative { color: var(--negative-text); }
+      .legend .l-reserve.negative i { background: var(--negative); }
+      .legend .l-free { color: var(--free-text); }
+      .legend .l-free i { background: var(--free); }
+      .add-card {
+        border: 1.5px dashed var(--accent); border-radius: 1.5rem;
+        background: transparent; padding: 1rem; width: 100%; min-height: 10rem;
+        display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+        gap: 0.25rem; text-align: left; color: var(--accent-text); font: inherit;
+      }
+      @media (min-width: 640px) { .add-card { padding: 1.25rem; } }
+      .add-card:hover { background: var(--surface); }
+      .add-card .plus-sign { font-size: var(--fs-page); font-weight: 500; line-height: 1; }
+      .add-card strong { font-size: var(--fs-card-title); font-weight: 600; line-height: 1.25; }
+      .add-card span:last-child { font-size: var(--fs-secondary); line-height: 1.4; color: var(--dim); }
+      .empty-state {
+        grid-column: 1 / -1; background: var(--surface); border-radius: 1.5rem;
+        box-shadow: var(--shadow); padding: 1.5rem; text-align: center; color: var(--dim);
+      }
+
+      /* ---------- Telinha do mês ---------- */
+      .overlay {
+        position: fixed; inset: 0; z-index: 40;
+        display: flex; align-items: center; justify-content: center;
+        padding: 1.25rem;
+        padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        background: rgba(0, 0, 0, 0.45);
+        -webkit-backdrop-filter: blur(6px);
+        backdrop-filter: blur(6px);
+      }
+      .sheet {
+        width: 100%; max-width: 32rem; max-height: calc(100svh - 2.5rem);
+        overflow-y: auto; overscroll-behavior: contain;
+        padding: 1.5rem 1.5rem 0.25rem; animation: sheet-in 0.25s ease;
+      }
+      @media (min-width: 640px) { .sheet { padding: 2rem 2rem 0.25rem; } }
+      @media (max-width: 639px) {
+        .overlay {
+          align-items: flex-end; padding: 0.75rem;
+          padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        }
+        .sheet { max-height: calc(100svh - 1.5rem); border-radius: 1.5rem; }
+      }
+      @keyframes sheet-in {
+        from { opacity: 0; transform: translateY(12px); }
+        to { opacity: 1; transform: none; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .sheet { animation: none; }
+        .ring .arc, .bar i, .chart .cbar { transition: none; }
+      }
+      .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+      .sheet-head h3 { margin: 0; font-size: var(--fs-sheet-title); font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+      .sheet-head .sheet-sub { margin: 0.25rem 0 0; color: var(--dim); font-size: var(--fs-body); }
+      .close {
+        border: 0; border-radius: 50%; width: 2.25rem; height: 2.25rem; flex: none;
+        background: var(--track); color: var(--dim); font-size: var(--fs-body); line-height: 1;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      .close:hover { color: var(--text); }
+      .fields { margin-top: 1.5rem; display: flex; flex-direction: column; }
+      .field {
+        display: flex; align-items: center; gap: 1rem;
+        padding: 1rem 0; border-top: 1px solid var(--border);
+      }
+      .field:first-child { border-top: 0; padding-top: 0.25rem; }
+      .field label { flex: 1; display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
+      .field label .dot { width: 0.625rem; height: 0.625rem; border-radius: 50%; flex: none; }
+      .field .input-box {
+        display: flex; align-items: center; gap: 0.375rem;
+        background: var(--track); border-radius: 0.875rem; padding: 0 0.875rem;
+        min-height: 2.75rem;
+      }
+      .field .input-box span { color: var(--dim); font-size: var(--fs-secondary); font-weight: 500; }
+      .field input {
+        border: 0; background: transparent; color: var(--text);
+        width: 7.5rem; text-align: right; font-size: var(--fs-field); font-weight: 600;
+        outline: none; padding: 0;
+      }
+      .field .input-box:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .computed { margin-top: 0.5rem; background: var(--track); border-radius: 1.25rem; padding: 1.25rem; }
+      .computed .bar { margin-top: 0; background: var(--surface); }
+      .computed-grid { margin-top: 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+      .computed .c-label { display: flex; align-items: center; gap: 0.5rem; font-size: var(--fs-secondary); font-weight: 500; color: var(--dim); }
+      .computed .c-label .dot { width: 0.625rem; height: 0.625rem; border-radius: 50%; flex: none; }
+      .computed .c-value { margin-top: 0.25rem; font-size: var(--fs-sheet-value); font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+      .computed .c-value.negative { color: var(--fixed-text); }
+      .computed .c-value.reserve-negative { color: var(--negative-text); }
+      .field input.reserve-negative { color: var(--negative-text); }
+      .computed .c-note { margin-top: 0.125rem; font-size: var(--fs-caption); color: var(--dim); }
+      .sheet-notice {
+        margin-top: 1rem; background: var(--track); border-radius: 1rem;
+        padding: 0.875rem 1rem; font-size: var(--fs-body); line-height: 1.5;
+      }
+      .comparison {
+        margin-top: 1rem; border: 1px solid var(--border);
+        border-radius: 1.25rem; padding: 1.25rem;
+      }
+      .comparison h4 { margin: 0; font-size: var(--fs-card-title); font-weight: 600; }
+      .comparison-grid { margin-top: 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+      .comparison .delta-label { display: block; font-size: var(--fs-secondary); font-weight: 500; color: var(--dim); }
+      .comparison .delta-value {
+        display: block; margin-top: 0.125rem;
+        font-size: var(--fs-field); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2;
+      }
+      .comparison .delta-value.favorable { color: var(--reserve-text); }
+      .comparison .delta-value.unfavorable { color: var(--fixed-text); }
+      .comparison .delta-value.neutral { color: var(--dim); }
+      .comparison .delta-value.reserve-negative { color: var(--negative-text); }
+      .comparison .delta-note { display: block; margin-top: 0.125rem; font-size: var(--fs-caption); color: var(--dim); }
+      .comparison-empty { margin: 0.5rem 0 0; color: var(--dim); font-size: var(--fs-body); }
+      /* Excluir mês: botão discreto em vermelho no fim da telinha;
+         a confirmação aparece no lugar dele, nomeando mês e ano. */
+      .sheet-delete { margin-top: 0.5rem; text-align: center; }
+      .btn-delete {
+        border: 0; background: none; color: var(--negative-text);
+        font-size: var(--fs-button); font-weight: 500; padding: 0.5rem 0.75rem;
+      }
+      .btn-delete:focus-visible, .btn-delete-confirm:focus-visible {
+        outline: 2px solid var(--negative); outline-offset: 2px;
+      }
+      .delete-confirm {
+        margin-top: 1rem; border: 1px solid var(--border);
+        border-radius: 1.25rem; padding: 1.25rem; text-align: left;
+      }
+      .delete-confirm p { margin: 0; line-height: 1.5; }
+      .delete-confirm .actions {
+        margin-top: 1rem; display: flex; flex-wrap: wrap;
+        justify-content: flex-end; gap: 0.5rem;
+      }
+      .delete-confirm .btn-ghost { box-shadow: none; background: var(--track); }
+      .btn-delete-confirm {
+        border: 0; border-radius: 999px; padding: 0.55rem 1.25rem;
+        background: var(--negative); color: #ffffff;
+        font-size: var(--fs-button); font-weight: 600; white-space: nowrap;
+      }
+      .sheet-nav {
+        position: sticky; bottom: 0; z-index: 1;
+        margin-top: 1rem; padding: 1rem 0 1.25rem;
+        display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+        background: var(--surface);
+      }
+      .sheet-nav .btn-ghost {
+        box-shadow: none; background: var(--track);
+        padding-left: 0.85rem; padding-right: 0.85rem; white-space: nowrap;
+      }
+      .sheet-nav .btn-ghost:disabled { opacity: 0.35; cursor: default; }
+      .btn-primary {
+        border: 0; border-radius: 999px; padding: 0.625rem 1.5rem;
+        background: var(--accent); color: var(--on-accent);
+        font-size: var(--fs-button); font-weight: 600; white-space: nowrap;
+      }
+
+      /* ---------- Conta / sincronização ---------- */
+      .account { display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; padding-top: 0.35rem; }
+      .account .email { font-size: var(--fs-secondary); color: var(--dim); max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .account .row { display: flex; align-items: center; gap: 0.75rem; }
+      .sync { display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--fs-caption); color: var(--dim); }
+      .sync i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--reserve); flex: none; }
+      .sync.busy i { background: var(--fixed); }
+      @media (max-width: 639px) { .account { align-items: flex-start; } }
+      .notice { margin: 1rem 0 0; font-size: var(--fs-secondary); font-weight: 500; color: var(--fixed-text); }
+
+      /* ---------- Login / carregando ---------- */
+      .center-screen {
+        min-height: 100svh; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; padding: 1.5rem 1.25rem;
+        padding-bottom: max(1.5rem, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      .loading { color: var(--dim); font-size: var(--fs-body); }
+      .login-card { width: 100%; max-width: 24rem; padding: 2.25rem 2rem; }
+      .login-card h1 { text-align: center; font-size: var(--fs-sheet-title); }
+      .login-card .subtitle { text-align: center; font-size: var(--fs-body); }
+      .login-form { margin-top: 1.75rem; display: flex; flex-direction: column; gap: 0.875rem; }
+      .login-field label { display: block; margin-bottom: 0.375rem; font-size: var(--fs-secondary); font-weight: 500; color: var(--dim); }
+      .login-field input {
+        width: 100%; border: 1px solid var(--border); border-radius: 0.875rem;
+        background: var(--bg); color: var(--text); padding: 0.75rem 1rem; font-size: var(--fs-field);
+        outline: none; min-height: 2.75rem;
+      }
+      .login-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+      .login-form .btn-primary { padding: 0.8rem 1.25rem; margin-top: 0.375rem; font-size: var(--fs-button); }
+      .btn-primary:disabled { opacity: 0.55; cursor: default; }
+      .login-error { margin: 0; font-size: var(--fs-secondary); font-weight: 500; color: var(--fixed-text); text-align: center; }
+      .login-ok { margin: 0; font-size: var(--fs-secondary); font-weight: 500; color: var(--reserve-text); text-align: center; }
+      .login-links { margin-top: 1.25rem; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
+      .link-btn {
+        border: 0; background: none; color: var(--accent-text); font-size: var(--fs-button); font-weight: 500;
+        padding: 0.4rem 0.75rem; min-height: 2.25rem;
+      }
+      .link-btn.dim { color: var(--dim); font-size: var(--fs-secondary); font-weight: 400; }
+
+      /* ---------- Estado vazio: primeiro mês ---------- */
+      .first-month { text-align: left; padding: 2rem; }
+      .first-month h2 { margin: 0; }
+      .first-month p { margin: 0.5rem 0 0; line-height: 1.55; }
+      .first-form { margin-top: 1.5rem; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.875rem; }
+      .first-form .login-field { flex: 1; min-width: 9rem; }
+      .first-form select, .first-form input {
+        width: 100%; border: 1px solid var(--border); border-radius: 0.875rem;
+        background: var(--bg); color: var(--text); padding: 0.75rem 1rem; font-size: var(--fs-field);
+        outline: none; min-height: 2.75rem; font: inherit;
+      }
+      .first-form select:focus, .first-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+      .first-form .btn-primary { padding: 0.8rem 1.5rem; font-size: var(--fs-button); }
+
+      /* ---------- Tour de boas-vindas (primeiro acesso) ---------- */
+      .tour-overlay {
+        position: fixed; inset: 0; z-index: 50;
+        display: flex; align-items: center; justify-content: center;
+        padding: 1.25rem;
+        padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        background: rgba(0, 0, 0, 0.45);
+        -webkit-backdrop-filter: blur(6px);
+        backdrop-filter: blur(6px);
+      }
+      .tour-card {
+        position: relative; width: 100%; max-width: 26rem;
+        padding: 2rem 1.75rem 1.5rem; text-align: center;
+        animation: sheet-in 0.25s ease;
+      }
+      .tour-close {
+        position: absolute; top: 0.75rem; right: 0.75rem;
+        width: 2.25rem; height: 2.25rem; border: 0; border-radius: 50%;
+        background: var(--track); color: var(--dim); font-size: var(--fs-body); line-height: 1;
+      }
+      .tour-close:hover { color: var(--text); }
+      .tour-visual {
+        min-height: 5.5rem; display: flex; flex-wrap: wrap;
+        align-items: center; justify-content: center; gap: 0.5rem;
+        margin-bottom: 1.25rem;
+      }
+      .tour-visual .chip { pointer-events: none; background: var(--track); box-shadow: none; }
+      .tour-visual .chip.on { background: var(--text); color: var(--bg); }
+      .tour-visual .sync-pill {
+        display: inline-flex; align-items: center; gap: 0.5rem;
+        border-radius: 999px; background: var(--track);
+        padding: 0.55rem 1.1rem; font-size: var(--fs-secondary); font-weight: 500; color: var(--dim);
+      }
+      .tour-visual .sync-pill i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--reserve); }
+      .tour-visual .tour-bar { width: 100%; max-width: 16rem; height: 0.625rem; margin-top: 0; }
+      .tour-card h2 { margin: 0; font-size: var(--fs-section); }
+      .tour-body { margin: 0.625rem 0 0; color: var(--dim); line-height: 1.6; }
+      .tour-dots { display: flex; gap: 0.375rem; justify-content: center; margin: 1.5rem 0 1.25rem; }
+      .tour-dots i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--track); }
+      .tour-dots i.on { background: var(--accent); }
+      .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+      .tour-skip {
+        border: 0; background: none; color: var(--dim);
+        font-size: var(--fs-button); font-weight: 500; padding: 0.5rem 0.75rem;
+      }
+      .tour-skip:hover { color: var(--text); }
+      .tour-next {
+        border: 0; border-radius: 999px; padding: 0.7rem 1.75rem;
+        background: var(--accent); color: var(--on-accent);
+        font-size: var(--fs-button); font-weight: 600;
+      }
+      @media (prefers-reduced-motion: reduce) { .tour-card { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <!-- Carregando (enquanto o Firebase confirma se há login) -->
+    <div class="center-screen" id="screen-loading">
+      <p class="loading">Carregando…</p>
+    </div>
+
+    <!-- Login -->
+    <div class="center-screen" id="screen-login" hidden>
+      <div class="card login-card">
+        <h1>Painel Financeiro</h1>
+        <p class="subtitle" id="login-subtitle">Entre para ver o seu painel</p>
+        <form class="login-form" id="login-form" novalidate>
+          <div class="login-field">
+            <label for="login-email">E-mail</label>
+            <input id="login-email" type="email" autocomplete="email" inputmode="email" required />
+          </div>
+          <div class="login-field">
+            <label for="login-password">Senha</label>
+            <input id="login-password" type="password" autocomplete="current-password" required />
+          </div>
+          <p class="login-error" id="login-error" role="alert" hidden></p>
+          <p class="login-ok" id="login-ok" role="status" hidden></p>
+          <button class="btn-primary" id="login-submit" type="submit">Entrar</button>
+        </form>
+        <div class="login-links">
+          <button class="link-btn" id="login-toggle" type="button">Criar conta</button>
+          <button class="link-btn dim" id="login-forgot" type="button">Esqueci minha senha</button>
+        </div>
+      </div>
+    </div>
+
+    <main class="wrap" id="screen-panel" hidden>
+      <header class="head">
+        <div class="titles">
+          <h1>Painel Financeiro</h1>
+        </div>
+        <div class="account">
+          <span class="email" id="account-email"></span>
+          <span class="row">
+            <span class="sync" id="sync-status"><i></i><span id="sync-text">Sincronizado</span></span>
+            <button class="btn-ghost" id="btn-logout" type="button">Sair</button>
+          </span>
+        </div>
+      </header>
+
+      <p class="notice" id="notice" role="status" hidden></p>
+
+      <section class="filters" id="filters-section" aria-label="Filtro de período">
+        <div class="period-meta">
+          <span class="filter-label">Período</span>
+          <strong class="period-title" id="period-title">Mês mais atual</strong>
+          <span class="period-count" id="period-count"></span>
+        </div>
+        <button type="button" class="filter-btn" id="btn-select-months"
+                aria-haspopup="dialog" aria-label="Selecionar meses">
+          <span>Selecionar meses</span>
+          <span class="filter-count" id="filter-count" aria-hidden="true">1</span>
+          <span class="chev" aria-hidden="true">›</span>
+        </button>
+      </section>
+
+      <section class="card hero" id="hero" aria-label="Resumo do período">
+        <div class="hero-in">
+          <div class="ring-box">
+            <div class="ring" role="img" id="ring-img" aria-label="">
+              <svg viewBox="0 0 200 200" aria-hidden="true">
+                <circle cx="100" cy="100" r="84" fill="none" stroke="var(--track)" stroke-width="18" />
+                <circle class="arc" id="arc-reserve" cx="100" cy="100" r="84" fill="none" stroke="var(--reserve)" stroke-width="18" />
+              </svg>
+              <div class="center">
+                <span class="pct" id="ring-pct">–</span>
+                <span class="lbl">Reservado</span>
+              </div>
+            </div>
+          </div>
+          <div class="hero-side">
+            <dl class="stats" id="stats"></dl>
+          </div>
+        </div>
+      </section>
+
+      <h2 id="chart-title">O período em barras</h2>
+      <p class="section-sub" id="chart-sub">Proventos, gastos fixos e reserva em cada mês.</p>
+      <section class="card chart-card" id="chart-card" aria-label="Gráfico de barras por mês">
+        <div class="chart-legend" id="chart-legend" role="group" aria-label="Séries do gráfico: toque para mostrar ou esconder">
+          <button type="button" data-series="income" aria-pressed="true"><i style="background: var(--income)"></i>Proventos</button>
+          <button type="button" data-series="fixed" aria-pressed="true"><i style="background: var(--fixed)"></i>Gastos fixos</button>
+          <button type="button" data-series="reserve" aria-pressed="true"><i style="background: var(--reserve)"></i>Reserva</button>
+        </div>
+        <div class="chart" id="chart"></div>
+      </section>
+
+      <h2 id="months-title">Meses</h2>
+      <p class="section-sub" id="months-sub">Toque num mês para ver e editar os valores dele.</p>
+      <section class="months" id="months" aria-label="Meses do período"></section>
+    </main>
+
+    <div class="overlay" id="overlay" hidden>
+      <section class="card sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-head">
+          <div>
+            <h3 id="sheet-title">Janeiro</h3>
+            <p class="sheet-sub">Edite os valores, o livre e o % reservado recalculam na hora. A reserva aceita valor negativo, ex.: -459,92, quando você tira dela.</p>
+          </div>
+          <button type="button" class="close" id="sheet-close" aria-label="Fechar">✕</button>
+        </div>
+        <div class="sheet-notice" id="sheet-notice" hidden></div>
+
+        <div class="fields">
+          <div class="field">
+            <label for="in-income"><span class="dot" style="background: var(--income)"></span>Proventos</label>
+            <div class="input-box"><span>R$</span><input id="in-income" aria-label="Proventos em reais" type="text" inputmode="decimal" autocomplete="off" /></div>
+          </div>
+          <div class="field">
+            <label for="in-fixed"><span class="dot" style="background: var(--fixed)"></span>Gastos fixos</label>
+            <div class="input-box"><span>R$</span><input id="in-fixed" aria-label="Gastos fixos em reais" type="text" inputmode="decimal" autocomplete="off" /></div>
+          </div>
+          <div class="field">
+            <label for="in-reserve"><span class="dot" id="reserve-dot" style="background: var(--reserve)"></span>Reserva</label>
+            <div class="input-box"><span>R$</span><input id="in-reserve" aria-label="Reserva em reais, pode ser negativa" type="text" inputmode="text" autocomplete="off" /></div>
+          </div>
+        </div>
+
+        <div class="computed">
+          <div class="bar" aria-hidden="true">
+            <i class="b-fixed" id="sheet-bar-fixed"></i>
+            <i class="b-reserve" id="sheet-bar-reserve"></i>
+            <i class="b-free" id="sheet-bar-free"></i>
+          </div>
+          <div class="computed-grid">
+            <div>
+              <span class="c-label"><span class="dot" style="background: var(--free)"></span>Livre</span>
+              <div class="c-value" id="sheet-free">–</div>
+              <div class="c-note">Proventos − gastos fixos − reserva</div>
+            </div>
+            <div>
+              <span class="c-label"><span class="dot" id="sheet-pct-dot" style="background: var(--reserve)"></span>% reservado</span>
+              <div class="c-value" id="sheet-pct">–</div>
+              <div class="c-note">Reserva ÷ proventos</div>
+            </div>
+          </div>
+        </div>
+
+        <section class="comparison" aria-label="Comparação com o mês anterior">
+          <h4 id="comparison-title">Comparação</h4>
+          <div class="comparison-grid" id="comparison-grid"></div>
+        </section>
+
+        <div class="sheet-delete" id="sheet-delete">
+          <button type="button" class="btn-delete" id="sheet-delete-btn">Excluir mês</button>
+        </div>
+        <div class="delete-confirm" id="delete-confirm" role="alertdialog"
+             aria-labelledby="delete-confirm-text" hidden>
+          <p id="delete-confirm-text"></p>
+          <div class="actions">
+            <button type="button" class="btn-ghost" id="delete-cancel">Cancelar</button>
+            <button type="button" class="btn-delete-confirm" id="delete-confirm-btn">Excluir</button>
+          </div>
+        </div>
+
+        <div class="sheet-nav">
+          <button type="button" class="btn-ghost" id="sheet-prev">‹ Anterior</button>
+          <button type="button" class="btn-primary" id="sheet-done">Pronto</button>
+          <button type="button" class="btn-ghost" id="sheet-next">Próximo ›</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Seleção livre de meses: qualquer combinação, sem regra -->
+    <div class="overlay" id="picker-overlay" hidden>
+      <section class="card sheet picker-sheet" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+        <div class="sheet-head">
+          <div>
+            <h3 id="picker-title">Selecionar meses</h3>
+            <p class="sheet-sub">Qualquer combinação vale. A seleção fica salva ao recarregar.</p>
+          </div>
+          <button type="button" class="close" id="picker-close" aria-label="Fechar">✕</button>
+        </div>
+        <div class="picker-summary">
+          <p class="picker-summary-text" id="picker-summary-text" role="status"></p>
+          <div class="picker-summary-pills" id="picker-summary-pills" aria-hidden="true"></div>
+        </div>
+        <div class="picker-shortcuts">
+          <button type="button" class="chip" id="picker-latest">Mês mais atual</button>
+          <button type="button" class="chip" id="picker-all">Todos os meses</button>
+        </div>
+        <p class="picker-hint" id="picker-hint" role="alert" hidden></p>
+        <div id="picker-groups"></div>
+        <div class="picker-nav">
+          <span class="picker-footer-count" id="picker-footer-count"></span>
+          <button type="button" class="btn-primary" id="picker-done">Pronto</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Tour de boas-vindas: aparece só no primeiro acesso da conta -->
+    <div class="tour-overlay" id="tour" hidden>
+      <div class="card tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-body">
+        <button class="tour-close" id="tour-close" type="button" aria-label="Fechar tour">✕</button>
+        <div class="tour-visual" id="tour-visual" aria-hidden="true"></div>
+        <h2 id="tour-title"></h2>
+        <p class="tour-body" id="tour-body"></p>
+        <div class="tour-dots" id="tour-dots" aria-hidden="true"></div>
+        <div class="tour-actions">
+          <button class="tour-skip" id="tour-skip" type="button">Pular</button>
+          <button class="tour-next" id="tour-next" type="button">Próximo</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Firebase (build clássico/compat via CDN: mesmo projeto do Painel da Graduação) -->
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+    <script>
+      "use strict";
+
+      /* Conta nova começa zerada, sem nenhum mês: a pessoa adiciona o
+         primeiro escolhendo mês e ano, e depois o cartão tracejado
+         acrescenta o mês seguinte ao último da linha do tempo, sem
+         limite de tempo. Cada registro guarda ano e mês (0 = janeiro).
+         Livre e % reservado são sempre calculados. Os meses ficam no
+         documento financeiro/{uid} do Firestore e sincronizam em
+         tempo real entre aparelhos. */
+      var MONTH_NAMES = [
+        "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+        "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+      ];
+      var MONTH_SHORT = [
+        "jan", "fev", "mar", "abr", "mai", "jun",
+        "jul", "ago", "set", "out", "nov", "dez"
+      ];
+
+      var months = [];
+      /* Filtro de seleção livre de meses: qualquer combinação vale
+         (janeiro de um ano e janeiro de outro, todos os meses de um
+         ano mais dois de outro), sem regra. Sem seleção salva, o
+         padrão é só o mês mais atual (o último com dados). Ao
+         alterar, a seleção fica salva no navegador, igual às séries
+         do gráfico, e volta como estava ao recarregar. Meses salvos
+         que não existirem mais são ignorados; se nenhum restar,
+         volta ao mês mais atual. Nunca fica vazia. */
+      var SELECTED_MONTHS_KEY = "painel-financeiro:selected-months";
+      function monthKey(m) { return m.year + "-" + m.month; }
+      function loadSavedSelection() {
+        try {
+          var saved = JSON.parse(localStorage.getItem(SELECTED_MONTHS_KEY));
+          if (!Array.isArray(saved)) return null;
+          var keys = saved.filter(function (k) {
+            return typeof k === "string" && /^\d+-\d{1,2}$/.test(k);
+          });
+          return keys.length ? keys : null;
+        } catch (e) {
+          return null;
+        }
+      }
+      var savedSelection = loadSavedSelection();
+      /* null até os meses chegarem: a seleção salva não pode ser
+         descartada só porque a lista ainda está vazia no login. */
+      var selectedMap = null;
+      function setSelectedKeys(keys) {
+        selectedMap = {};
+        keys.forEach(function (k) { selectedMap[k] = true; });
+      }
+      function saveSelection() {
+        savedSelection = months.filter(function (m) {
+          return selectedMap && selectedMap[monthKey(m)];
+        }).map(monthKey);
+        try {
+          localStorage.setItem(SELECTED_MONTHS_KEY, JSON.stringify(savedSelection));
+        } catch (e) { /* sem armazenamento disponível, vale só nesta visita */ }
+      }
+      function selectedMonthsList() {
+        if (!selectedMap) return [];
+        return months.filter(function (m) { return selectedMap[monthKey(m)]; });
+      }
+      function isAllSelected() {
+        return months.length > 0 && selectedMonthsList().length === months.length;
+      }
+      /* Ajusta a seleção à lista atual de meses: restaura a salva,
+         ignora meses que sumiram e garante pelo menos o mais atual. */
+      function reconcileSelection() {
+        if (!months.length) return;
+        if (selectedMap === null) {
+          var valid = (savedSelection || []).filter(function (k) {
+            return months.some(function (m) { return monthKey(m) === k; });
+          });
+          if (valid.length) {
+            setSelectedKeys(valid);
+            if (valid.length !== savedSelection.length) saveSelection();
+          } else {
+            setSelectedKeys([monthKey(lastMonth())]);
+            /* Padrão sem alteração do usuário não é gravado: assim o
+               mês mais atual acompanha os próximos meses. Só grava
+               quando havia uma seleção salva que ficou inválida. */
+            if (savedSelection) saveSelection();
+          }
+          return;
+        }
+        var before = Object.keys(selectedMap).length;
+        Object.keys(selectedMap).forEach(function (k) {
+          if (!months.some(function (m) { return monthKey(m) === k; })) {
+            delete selectedMap[k];
+          }
+        });
+        if (!Object.keys(selectedMap).length) {
+          selectedMap[monthKey(lastMonth())] = true;
+          saveSelection();
+        } else if (Object.keys(selectedMap).length !== before) {
+          saveSelection();
+        }
+      }
+      /* Séries visíveis no gráfico de barras (ligadas/desligadas pela
+         legenda); pelo menos uma fica sempre visível. A escolha fica
+         salva no navegador e é restaurada ao recarregar a página;
+         sem preferência salva (ou com valor inválido), todas ficam
+         visíveis, como antes. */
+      var CHART_SERIES_KEY = "painel-financeiro:chart-series";
+      function loadChartSeries() {
+        var fallback = { income: true, fixed: true, reserve: true };
+        try {
+          var saved = JSON.parse(localStorage.getItem(CHART_SERIES_KEY));
+          if (!saved || typeof saved !== "object") return fallback;
+          var loaded = {
+            income: saved.income === true,
+            fixed: saved.fixed === true,
+            reserve: saved.reserve === true
+          };
+          if (!loaded.income && !loaded.fixed && !loaded.reserve) return fallback;
+          return loaded;
+        } catch (e) {
+          return fallback;
+        }
+      }
+      function saveChartSeries() {
+        try {
+          localStorage.setItem(CHART_SERIES_KEY, JSON.stringify(chartSeries));
+        } catch (e) { /* sem armazenamento disponível, vale só nesta visita */ }
+      }
+      var chartSeries = loadChartSeries();
+      /* Reflete a preferência restaurada nos botões da legenda. */
+      Array.prototype.forEach.call(
+        document.querySelectorAll("#chart-legend button[data-series]"),
+        function (button) {
+          button.setAttribute("aria-pressed",
+            String(!!chartSeries[button.getAttribute("data-series")]));
+        }
+      );
+      var openIndex = -1;
+      var justAddedIndex = -1;
+
+      var brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+      /* Só para os rótulos de escala do eixo do gráfico, que são
+         referência de altura, não valores reais. Todo valor de
+         dinheiro exibido usa brl, com os centavos reais, sem
+         arredondar para reais inteiros. */
+      var brlAxis = new Intl.NumberFormat("pt-BR", {
+        style: "currency", currency: "BRL", maximumFractionDigits: 0
+      });
+      var num2 = new Intl.NumberFormat("pt-BR", {
+        minimumFractionDigits: 2, maximumFractionDigits: 2
+      });
+
+      function freeOf(m) { return m.income - m.fixed - m.reserve; }
+      function pctOf(m) { return m.income > 0 ? (m.reserve / m.income) * 100 : 0; }
+      function pctText(v) {
+        if (Math.abs(v) < 0.05) v = 0;
+        return v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
+      }
+      function el(id) { return document.getElementById(id); }
+      function monthLabel(m) { return MONTH_NAMES[m.month] + " de " + m.year; }
+      function monthLabelLower(m) { return MONTH_NAMES[m.month].toLowerCase() + " de " + m.year; }
+      function lastMonth() { return months[months.length - 1]; }
+      function nextMonthRef() {
+        var last = lastMonth();
+        return last.month === 11
+          ? { year: last.year + 1, month: 0 }
+          : { year: last.year, month: last.month + 1 };
+      }
+      function nextMonthLabel() {
+        var ref = nextMonthRef();
+        return MONTH_NAMES[ref.month].toLowerCase() + " de " + ref.year;
+      }
+      function filteredEntries() {
+        reconcileSelection();
+        return months
+          .map(function (m, index) { return { m: m, index: index }; })
+          .filter(function (entry) {
+            return !!(selectedMap && selectedMap[monthKey(entry.m)]);
+          });
+      }
+      function periodTitle() {
+        var selected = selectedMonthsList();
+        if (selected.length === 1) return monthLabel(selected[0]);
+        if (isAllSelected()) return "Todos os meses";
+        return selected.length + " meses selecionados";
+      }
+      function periodPhrase() {
+        var selected = selectedMonthsList();
+        if (selected.length === 1) return "em " + monthLabelLower(selected[0]);
+        if (isAllSelected()) return "em todos os meses";
+        return "nos meses selecionados";
+      }
+
+      /* ---------- Filtro: seleção livre de meses ---------- */
+      function selectionCountText(count) {
+        return count === 1 ? "1 mês selecionado" : count + " meses selecionados";
+      }
+      function renderFilters() {
+        reconcileSelection();
+        var count = selectedMonthsList().length;
+        el("filter-count").textContent = String(count);
+        el("btn-select-months").setAttribute("aria-label",
+          "Selecionar meses: " + selectionCountText(count));
+      }
+
+      function showPickerHint(msg) {
+        var hint = el("picker-hint");
+        hint.textContent = msg || "";
+        hint.hidden = !msg;
+      }
+      /* Resumo dentro da folha: contagem e cada mês selecionado,
+         além do texto dos atalhos por ano. Atualiza sem remontar a
+         lista, para não perder o foco da caixa que foi tocada. */
+      function updatePickerMeta() {
+        var selected = selectedMonthsList();
+        el("picker-summary-text").textContent = selectionCountText(selected.length);
+        el("picker-footer-count").textContent = selectionCountText(selected.length);
+        el("picker-summary-pills").innerHTML = selected.map(function (m) {
+          return "<span class=\"summary-pill\">" +
+            MONTH_NAMES[m.month] + " de " + m.year + "</span>";
+        }).join("");
+        Array.prototype.forEach.call(
+          el("picker-groups").querySelectorAll("[data-year-toggle]"),
+          function (button) {
+            var year = Number(button.getAttribute("data-year-toggle"));
+            var yearMonths = months.filter(function (m) { return m.year === year; });
+            var allOn = yearMonths.every(function (m) {
+              return selectedMap && selectedMap[monthKey(m)];
+            });
+            button.textContent = allOn ? "Limpar ano" : "Selecionar ano";
+            button.setAttribute("aria-label",
+              (allOn ? "Limpar os meses de " : "Selecionar todos os meses de ") + year);
+          }
+        );
+        renderFilters();
+      }
+      function syncPickerCheckboxes() {
+        Array.prototype.forEach.call(
+          el("picker-groups").querySelectorAll("input[data-month-key]"),
+          function (input) {
+            input.checked = !!(selectedMap &&
+              selectedMap[input.getAttribute("data-month-key")]);
+          }
+        );
+      }
+      /* Agrupado por ano, do mais recente para o mais antigo, com os
+         meses em ordem de calendário dentro de cada ano. */
+      function renderPicker() {
+        reconcileSelection();
+        var years = [];
+        months.forEach(function (m) {
+          if (years.indexOf(m.year) === -1) years.push(m.year);
+        });
+        years.sort(function (a, b) { return b - a; });
+        el("picker-groups").innerHTML = years.map(function (year) {
+          var options = months.filter(function (m) { return m.year === year; })
+            .map(function (m) {
+              var key = monthKey(m);
+              return "<label class=\"month-option\">" +
+                "<input type=\"checkbox\" data-month-key=\"" + key + "\"" +
+                (selectedMap && selectedMap[key] ? " checked" : "") +
+                " aria-label=\"" + monthLabel(m) + "\" />" +
+                "<span class=\"mo-name\">" + MONTH_NAMES[m.month] + "</span>" +
+                "<span class=\"mo-pct" + (m.reserve < 0 ? " negative" : "") +
+                "\" aria-hidden=\"true\">" + pctText(pctOf(m)) + "</span></label>";
+            }).join("");
+          return "<div class=\"year-group\"><div class=\"year-head\"><h4>" + year +
+            "</h4><button type=\"button\" class=\"year-toggle\" data-year-toggle=\"" +
+            year + "\">Selecionar ano</button></div>" +
+            "<div class=\"month-options\">" + options + "</div></div>";
+        }).join("");
+        showPickerHint("");
+        updatePickerMeta();
+      }
+      function applySelectionChange() {
+        saveSelection();
+        renderFilters();
+        renderAll();
+        syncPickerCheckboxes();
+        updatePickerMeta();
+      }
+      function openPicker() {
+        renderPicker();
+        el("picker-overlay").hidden = false;
+        document.body.style.overflow = "hidden";
+        el("picker-close").focus();
+      }
+      function closePicker() {
+        el("picker-overlay").hidden = true;
+        if (el("overlay").hidden) document.body.style.overflow = "";
+        el("btn-select-months").focus();
+      }
+
+      function updatePeriodMeta(entries) {
+        var count = entries.length;
+        el("period-title").textContent = periodTitle();
+        el("period-count").textContent = count === 1
+          ? "1 mês selecionado" : count + " meses selecionados";
+        el("hero").setAttribute("aria-label", "Resumo de " + periodTitle().toLowerCase());
+        el("chart-sub").textContent = count === 1
+          ? "Proventos, gastos fixos e reserva " + periodPhrase() + "."
+          : "Proventos, gastos fixos e reserva em cada mês selecionado.";
+        el("months-sub").textContent = (count === 1
+          ? "1 mês selecionado" : count + " meses selecionados") +
+          ". Toque num mês para ver e editar os valores dele.";
+      }
+
+      /* ---------- Resumo do período filtrado ---------- */
+      function renderHero(entries) {
+        var t = { income: 0, fixed: 0, reserve: 0, free: 0 };
+        entries.forEach(function (entry) {
+          var m = entry.m;
+          t.income += m.income;
+          t.fixed += m.fixed;
+          t.reserve += m.reserve;
+          t.free += freeOf(m);
+        });
+        /* Reserva acumulada é o total que está na conta, sempre
+           guardado + rendimento, para a conta fechar na tela a
+           qualquer momento. O guardado é a soma da reserva de
+           todos os meses, sem filtro de período; o rendimento vem
+           pronto do campo rendimentoAtual do documento (escrito
+           fora do painel, todo dia útil): o painel não calcula
+           rendimento nem CDI, e o total gravado nesse campo é só
+           referência de quem atualiza, não o que aparece aqui.
+           Assim criar, editar ou excluir um mês muda o guardado
+           e o total na hora, mesmo sem atualização do rendimento;
+           o rendimento só muda quando o campo pronto é atualizado
+           fora do painel. Embaixo vai a composição do total, sem
+           parecer soma. O rendimento só aparece aqui, não nos
+           cartões nem no gráfico.
+           Sem o campo ainda (primeiro acesso depois desta versão),
+           vale o rendimento da âncora inicial abaixo até ele ser
+           gravado. */
+        var guardado = months.reduce(function (sum, m) {
+          return sum + m.reserve;
+        }, 0);
+        var pronto = rendimentoAtual ||
+          (months.length ? RENDIMENTO_FALLBACK : null);
+        var earnings = pronto ? pronto.rendimento : 0;
+        var earningsCents = Math.round(earnings * 100);
+        var guardadoCents = Math.round(guardado * 100);
+        var reserveTotalCents = guardadoCents + earningsCents;
+        var reserveTotal = reserveTotalCents / 100;
+        var allSelected = isAllSelected();
+        var savedShown = allSelected ? guardadoCents / 100 : t.reserve;
+        /* O % reservado no centro do anel é sobre o guardado de
+           fato (com todos os meses, a soma das reservas lançadas),
+           nunca sobre o total na conta: rendimento não é parte do
+           que foi guardado dos proventos. Num recorte parcial,
+           savedShown é o lançado naquele recorte. */
+        var pct = t.income > 0 ? (savedShown / t.income) * 100 : 0;
+
+        el("ring-pct").textContent = pctText(pct);
+        el("ring-img").setAttribute("aria-label",
+          "Anel de " + periodTitle().toLowerCase() + ": " + pctText(pct) +
+          " dos proventos reservados.");
+
+        /* Anel só com a parte reservada em verde, a partir do
+           topo; todo o resto é o trilho neutro, sem fatias de
+           gastos fixos ou livre. O arco usa o mesmo guardado de
+           fato do % no centro, para os dois baterem. Reserva
+           negativa não vira arco (o % no centro mostra o sinal)
+           e o arco nunca passa do fim do anel. */
+        var C = 2 * Math.PI * 84;
+        var frac = t.income > 0
+          ? Math.max(0, Math.min(savedShown / t.income, 1)) : 0;
+        var arc = el("arc-reserve");
+        arc.setAttribute("stroke-dasharray", (frac * C) + " " + C);
+        arc.setAttribute("stroke-dashoffset", "0");
+
+        var stats = [
+          ["Proventos", "var(--income)", t.income],
+          ["Gastos fixos", "var(--fixed)", t.fixed],
+          ["Reserva acumulada",
+            reserveTotal < 0 ? "var(--negative)" : "var(--reserve)", reserveTotal],
+          ["Livre", "var(--free)", t.free]
+        ];
+        var count = Math.max(entries.length, 1);
+        el("stats").innerHTML = stats.map(function (s) {
+          var isReserve = s[0] === "Reserva acumulada";
+          var negativeReserve = isReserve && s[2] < 0;
+          var earningsNegative = earnings < 0;
+          return "<div class=\"stat\"><dt><span class=\"dot\" style=\"background: " + s[1] +
+            "\"></span>" + s[0] + "</dt><dd" +
+            (negativeReserve ? " class=\"reserve-negative\"" : "") + ">" +
+            (isReserve
+              ? brl.format(reserveTotalCents / 100) +
+                " <span class=\"na-conta\">na conta</span>"
+              : brl.format(s[2])) +
+            (isReserve
+              ? "<small class=\"reserve-earnings" +
+                (earningsNegative ? " negative" : "") + "\">desse total, " +
+                (earningsNegative ? "−" : "") +
+                brl.format(Math.abs(earningsCents) / 100) +
+                " é rendimento</small>" +
+                "<small class=\"reserve-saved\">você guardou <strong>" +
+                brl.format(guardadoCents / 100) + "</strong></small>"
+              : "<small>média de " + brl.format(s[2] / count) + " por mês</small>") +
+            "</dd></div>";
+        }).join("");
+      }
+
+      /* ---------- Gráfico de barras ---------- */
+      function renderChart(entries) {
+        if (!entries.length) {
+          el("chart").innerHTML = "<p class=\"chart-note\">Nenhum mês neste período ainda.</p>";
+          return;
+        }
+        var allSeries = [
+          ["income", "var(--income)", "proventos"],
+          ["fixed", "var(--fixed)", "gastos fixos"],
+          ["reserve", "var(--reserve)", "reserva"]
+        ];
+        var series = allSeries.filter(function (s) { return chartSeries[s[0]]; });
+        function seriesValue(entry, key) { return entry.m[key]; }
+
+        var W = 920, H = 340, top = 24, bottom = 36, left = 78, right = 8;
+        var plotH = H - top - bottom;
+        /* A escala acompanha só as séries visíveis: escondendo os
+           proventos, gastos fixos e reserva ganham altura. */
+        var values = [1];
+        entries.forEach(function (entry) {
+          series.forEach(function (s) { values.push(seriesValue(entry, s[0])); });
+        });
+        var max = Math.max.apply(null, values);
+        var min = Math.min.apply(null, values);
+        function niceCeil(v) {
+          var step = Math.pow(10, Math.floor(Math.log10(v)));
+          return Math.ceil(v / step) * step;
+        }
+        var ceil = niceCeil(max);
+        /* Reserva negativa desce abaixo do eixo do zero: a escala
+           ganha um piso negativo (também arredondado) e o zero sobe
+           na área do gráfico, sem esmagar as barras positivas. */
+        var floor = min < 0 ? -niceCeil(-min) : 0;
+        if (floor < 0) left = 94; /* espaço p/ o rótulo negativo do eixo */
+        var range = ceil - floor;
+        var zeroY = top + plotH * (ceil / range);
+        var scale = plotH / range;
+        var slot = (W - left - right) / entries.length;
+        var barW = Math.min(28, Math.max(2.2, slot / (series.length + 1.2)));
+        var gap = slot > 36 ? 3 : slot > 22 ? 2 : 1;
+        var groupW = barW * series.length + gap * (series.length - 1);
+        var years = {};
+        entries.forEach(function (entry) { years[entry.m.year] = true; });
+        var showYear = Object.keys(years).length > 1 || entries.length > 12;
+        var labelStep = entries.length <= 18 ? 1 : entries.length <= 30 ? 2 :
+          entries.length <= 48 ? 3 : 6;
+
+        var svg = "<svg viewBox=\"0 0 " + W + " " + H + "\" role=\"img\" aria-label=\"Barras mensais de " +
+          series.map(function (s) { return s[2]; }).join(", ") + " " +
+          periodPhrase() + "\">";
+
+        var ticks = floor < 0 ? [ceil, ceil / 2, 0, floor] : [0, ceil / 2, ceil];
+        ticks.forEach(function (v) {
+          var y = zeroY - v * scale;
+          svg += "<line class=\"" + (v === 0 && floor < 0 ? "zero-line" : "grid-line") +
+            "\" x1=\"" + left + "\" x2=\"" + (W - right) +
+            "\" y1=\"" + y + "\" y2=\"" + y + "\" />";
+          svg += "<text class=\"axis-label\" text-anchor=\"end\" x=\"" + (left - 10) + "\" y=\"" + (y + 4) + "\">" +
+            brlAxis.format(v) + "</text>";
+        });
+
+        entries.forEach(function (entry, i) {
+          var m = entry.m;
+          var x0 = left + slot * i + (slot - groupW) / 2;
+          svg += "<g class=\"month\" data-month=\"" + entry.index + "\">";
+          series.forEach(function (s, j) {
+            var value = seriesValue(entry, s[0]);
+            var h = Math.abs(value) * scale;
+            if (value !== 0) h = Math.max(h, 2);
+            var y = value < 0 ? zeroY : zeroY - h;
+            var x = x0 + j * (barW + gap);
+            /* Reserva negativa: a barra abaixo do zero é vermelha,
+               exclusiva desse caso; positiva continua verde menta. */
+            var fill = s[0] === "reserve" && value < 0 ? "var(--negative)" : s[1];
+            svg += "<rect class=\"cbar\" x=\"" + x.toFixed(1) + "\" y=\"" + y.toFixed(1) +
+              "\" width=\"" + barW.toFixed(1) + "\" height=\"" + h.toFixed(1) +
+              "\" rx=\"" + Math.min(4, barW / 2) + "\" fill=\"" + fill + "\"><title>" +
+              monthLabel(m) + ": " + series.map(function (v) {
+                return v[2] + " " + brl.format(seriesValue(entry, v[0]));
+              }).join(", ") + "</title></rect>";
+          });
+          svg += "<rect class=\"hit\" data-month=\"" + entry.index + "\" x=\"" + (left + slot * i) +
+            "\" y=\"" + top + "\" width=\"" + slot + "\" height=\"" + (plotH + bottom) + "\" />";
+          if (i % labelStep === 0 || m.month === 0) {
+            var label = MONTH_SHORT[m.month] +
+              (showYear ? "/" + String(m.year).slice(2) : "");
+            svg += "<text class=\"month-label\" x=\"" + (left + slot * i + slot / 2) +
+              "\" y=\"" + (H - 10) + "\" text-anchor=\"middle\">" + label + "</text>";
+          }
+          svg += "</g>";
+        });
+        svg += "</svg>";
+        el("chart").innerHTML = svg;
+
+        Array.prototype.forEach.call(el("chart").querySelectorAll(".hit"), function (hit) {
+          hit.addEventListener("click", function () {
+            openSheet(Number(hit.getAttribute("data-month")));
+          });
+        });
+      }
+
+      /* ---------- Cartões dos meses ---------- */
+      function barWidths(m) {
+        if (m.income <= 0) return [0, 0, 0];
+        var fixedW = Math.min((m.fixed / m.income) * 100, 100);
+        /* Reserva negativa não tem largura na barra: o dinheiro que
+           voltou aparece no livre, que ocupa o resto da barra. */
+        if (m.reserve < 0) return [fixedW, 0, Math.max(100 - fixedW, 0)];
+        var reserveW = Math.min((m.reserve / m.income) * 100, 100);
+        var freeW = Math.max((freeOf(m) / m.income) * 100, 0);
+        var total = fixedW + reserveW + freeW;
+        if (total > 100) {
+          fixedW = fixedW / total * 100;
+          reserveW = reserveW / total * 100;
+          freeW = freeW / total * 100;
+        }
+        return [fixedW, reserveW, freeW];
+      }
+
+      function renderMonths(entries) {
+        var cards = entries.map(function (entry) {
+          var m = entry.m;
+          var w = barWidths(m);
+          return "<button type=\"button\" class=\"mcard\" data-month=\"" + entry.index +
+            "\" aria-label=\"Abrir " + monthLabel(m) + ": proventos de " + brl.format(m.income) +
+            ", gastos fixos de " + brl.format(m.fixed) +
+            ", reserva de " + brl.format(m.reserve) + " (" + pctText(pctOf(m)) + " reservado)" +
+            ", livre de " + brl.format(freeOf(m)) + "\">" +
+            "<span class=\"top\"><span class=\"name-wrap\"><span class=\"name\">" +
+            MONTH_NAMES[m.month] + "</span><span class=\"year\">" + m.year + "</span></span>" +
+            "<span class=\"top-right\"><span class=\"pct-inline" +
+            (m.reserve < 0 ? " negative" : "") + "\" aria-hidden=\"true\">" +
+            pctText(pctOf(m)) + "</span>" +
+            "<span class=\"chev\" aria-hidden=\"true\">›</span></span></span>" +
+            "<span class=\"pct-below" + (m.reserve < 0 ? " negative" : "") +
+            "\" aria-hidden=\"true\">" + pctText(pctOf(m)) + " reservado</span>" +
+            "<span class=\"bar\" aria-hidden=\"true\">" +
+            "<i class=\"b-fixed\" style=\"width: " + w[0] + "%\"></i>" +
+            "<i class=\"b-reserve\" style=\"width: " + w[1] + "%\"></i>" +
+            "<i class=\"b-free\" style=\"width: " + w[2] + "%\"></i></span>" +
+            "<span class=\"legend\" aria-hidden=\"true\">" +
+            "<span class=\"l-row l-income\"><span class=\"l-name\"><i></i>Proventos</span>" +
+            "<span class=\"l-value\">" + brl.format(m.income) + "</span></span>" +
+            "<span class=\"l-row l-fixed\"><span class=\"l-name\"><i></i>Gastos fixos</span>" +
+            "<span class=\"l-value\">" + brl.format(m.fixed) + "</span></span>" +
+            "<span class=\"l-row l-reserve" + (m.reserve < 0 ? " negative" : "") +
+            "\"><span class=\"l-name\"><i></i>Reserva</span>" +
+            "<span class=\"l-value\">" + brl.format(m.reserve) + "</span></span>" +
+            "<span class=\"l-row l-free\"><span class=\"l-name\"><i></i>Livre</span>" +
+            "<span class=\"l-value\">" + brl.format(freeOf(m)) + "</span></span>" +
+            "</span></button>";
+        }).join("");
+
+        if (!months.length) {
+          /* Conta zerada: estado vazio amigável, escolhendo mês e ano
+             do primeiro mês (pré-preenchido com o mês atual). */
+          var prevMonth = el("first-month-select");
+          var prevYear = el("first-year-input");
+          var now = new Date();
+          var selMonth = prevMonth ? Number(prevMonth.value) : now.getMonth();
+          var selYear = prevYear && prevYear.value ? prevYear.value : now.getFullYear();
+          el("months").innerHTML =
+            "<div class=\"empty-state first-month\">" +
+            "<h2>Comece pelo primeiro mês</h2>" +
+            "<p>Seu painel começa zerado. Escolha o mês e o ano de onde quer " +
+            "começar e preencha proventos, gastos fixos e reserva. Depois, " +
+            "o cartão tracejado adiciona os próximos meses, sem limite.</p>" +
+            "<form class=\"first-form\" id=\"first-form\">" +
+            "<div class=\"login-field\"><label for=\"first-month-select\">Mês</label>" +
+            "<select id=\"first-month-select\">" +
+            MONTH_NAMES.map(function (name, i) {
+              return "<option value=\"" + i + "\"" + (i === selMonth ? " selected" : "") +
+                ">" + name + "</option>";
+            }).join("") + "</select></div>" +
+            "<div class=\"login-field\"><label for=\"first-year-input\">Ano</label>" +
+            "<input id=\"first-year-input\" type=\"number\" inputmode=\"numeric\" " +
+            "min=\"1900\" max=\"2200\" step=\"1\" value=\"" + selYear + "\" /></div>" +
+            "<button type=\"submit\" class=\"btn-primary\">Adicionar mês</button>" +
+            "</form></div>";
+          el("first-form").addEventListener("submit", function (e) {
+            e.preventDefault();
+            addFirstMonth(Number(el("first-month-select").value),
+              Number(el("first-year-input").value));
+          });
+          return;
+        }
+
+        if (!entries.length) {
+          cards += "<div class=\"empty-state\">Nenhum mês neste período ainda.</div>";
+        }
+        cards += "<button type=\"button\" class=\"add-card\" id=\"add-month-card\" " +
+          "aria-label=\"Adicionar " + nextMonthLabel() + "\">" +
+          "<span class=\"plus-sign\" aria-hidden=\"true\">+</span>" +
+          "<strong>Adicionar " + nextMonthLabel() + "</strong>" +
+          "<span>Começa com os valores de " + monthLabelLower(lastMonth()) +
+          " para você ajustar.</span></button>";
+        el("months").innerHTML = cards;
+
+        Array.prototype.forEach.call(el("months").querySelectorAll(".mcard"), function (card) {
+          card.addEventListener("click", function () {
+            openSheet(Number(card.getAttribute("data-month")));
+          });
+        });
+        el("add-month-card").addEventListener("click", addNextMonth);
+      }
+
+      /* ---------- Rendimento pronto ----------
+         O painel não calcula rendimento: sem CDI, sem tetos de
+         caixinha, sem simulação por dia útil. Quanto do total é
+         rendimento vem pronto do campo rendimentoAtual
+         { total, rendimento, atualizadoEm } do documento
+         financeiro/{uid}, atualizado todo dia útil pelo mecanismo
+         interno do hash da URL (applyRendimentoHashUpdate abaixo),
+         sem nenhum elemento visual novo.
+         Desse campo, só o rendimento manda na tela: o total
+         exibido na Reserva acumulada é sempre guardado (soma da
+         reserva de todos os meses) + rendimento, então mexer
+         num mês muda o total na hora; o total gravado no campo
+         é só referência de quem faz a atualização externa.
+         Salvar meses usa merge e nunca sobrescreve esse campo.
+         Enquanto o campo não existe num documento que já tem
+         meses, vale a âncora inicial abaixo e ela é gravada no
+         documento no primeiro acesso, para as próximas
+         atualizações externas partirem dela. Conta nova, ainda
+         sem meses, não recebe a âncora. */
+      var RENDIMENTO_FALLBACK = { total: 21067.55, rendimento: 940.46 };
+      var rendimentoAtual = null;
+      var rendimentoSeedAttempted = false;
+      /* Atualização pelo hash: no máximo uma tentativa de gravação
+         por carregamento da página (a flag nunca é zerada, nem ao
+         sair e entrar de novo), e só depois que o documento do
+         usuário logado carregou. */
+      var rendimentoHashAttempted = false;
+      var rendimentoHashDocLoaded = false;
+
+      function validRendimentoAtual(raw) {
+        if (!raw || typeof raw !== "object") return null;
+        /* Só o rendimento é obrigatório: é ele que manda na tela.
+           O total do campo é referência externa e pode faltar. */
+        if (raw.rendimento === null || raw.rendimento === undefined ||
+            raw.rendimento === "") return null;
+        var rendimento = Number(raw.rendimento);
+        if (!isFinite(rendimento)) return null;
+        var total = Number(raw.total);
+        return {
+          total: isFinite(total) ? total : null,
+          rendimento: rendimento,
+          atualizadoEm: raw.atualizadoEm || null
+        };
+      }
+
+      /* Grava a âncora inicial uma única vez por sessão, só no
+         campo rendimentoAtual (merge, sem tocar nos meses). Se
+         falhar, a tela continua mostrando a âncora como fallback
+         e a próxima visita tenta de novo. */
+      function seedRendimentoAtual() {
+        if (!userRef || rendimentoSeedAttempted) return;
+        rendimentoSeedAttempted = true;
+        userRef.set({
+          rendimentoAtual: {
+            total: RENDIMENTO_FALLBACK.total,
+            rendimento: RENDIMENTO_FALLBACK.rendimento,
+            atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+          }
+        }, { merge: true }).catch(function () {
+          /* mantém o fallback na tela; tenta de novo na próxima visita */
+        });
+      }
+
+      /* Lê #rendimento=950.13&total=21077.22&atualizadoEm=2026-12-16
+         do hash da URL. Só vale com rendimento e total numéricos
+         finitos e atualizadoEm em AAAA-MM-DD (data real); qualquer
+         ausência ou invalidade devolve null e nada é gravado. */
+      function parseRendimentoHash() {
+        var hash = window.location.hash;
+        if (!hash || hash.length < 2) return null;
+        var params;
+        try {
+          params = new URLSearchParams(hash.slice(1));
+        } catch (e) {
+          return null;
+        }
+        var rendimentoRaw = params.get("rendimento");
+        var totalRaw = params.get("total");
+        var atualizadoEm = params.get("atualizadoEm");
+        if (rendimentoRaw === null || totalRaw === null ||
+            atualizadoEm === null) return null;
+        var numberPattern = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+        if (!numberPattern.test(rendimentoRaw) ||
+            !numberPattern.test(totalRaw)) return null;
+        var rendimento = Number(rendimentoRaw);
+        var total = Number(totalRaw);
+        if (!isFinite(rendimento) || !isFinite(total)) return null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(atualizadoEm)) return null;
+        var parts = atualizadoEm.split("-");
+        var year = Number(parts[0]);
+        var month = Number(parts[1]);
+        var day = Number(parts[2]);
+        var date = new Date(0);
+        date.setUTCHours(0, 0, 0, 0);
+        date.setUTCFullYear(year, month - 1, day);
+        if (date.getUTCFullYear() !== year ||
+            date.getUTCMonth() !== month - 1 ||
+            date.getUTCDate() !== day) return null;
+        return {
+          total: total,
+          rendimento: rendimento,
+          atualizadoEm: atualizadoEm
+        };
+      }
+
+      /* Grava somente o campo rendimentoAtual (merge, sem tocar em
+         meses nem em nenhum outro campo) no documento do próprio
+         usuário logado. Chamado depois que esse documento carregou;
+         a flag garante uma única tentativa por carregamento, mesmo
+         com snapshots em tempo real chegando depois. Ao gravar,
+         limpa o hash sem recarregar e a tela já mostra o novo
+         rendimento (total exibido continua guardado + rendimento).
+         Se falhar, o hash fica na URL e nada muda na tela. */
+      function applyRendimentoHashUpdate() {
+        if (rendimentoHashAttempted || !userRef) return;
+        var update = parseRendimentoHash();
+        if (!update) return;
+        rendimentoHashAttempted = true;
+        var ref = userRef;
+        ref.set({ rendimentoAtual: update }, { merge: true })
+          .then(function () {
+            try {
+              window.history.replaceState(null, "",
+                window.location.pathname + window.location.search);
+            } catch (e) { /* sem limpar o hash, a flag impede regravar */ }
+            if (userRef === ref) {
+              rendimentoAtual = {
+                total: update.total,
+                rendimento: update.rendimento,
+                atualizadoEm: update.atualizadoEm
+              };
+              renderAll();
+            }
+          })
+          .catch(function () {
+            /* mantém o rendimento anterior e o hash na URL */
+          });
+      }
+
+      /* Hash colado com o painel já aberto e o documento já
+         carregado também vale, respeitando a tentativa única. */
+      window.addEventListener("hashchange", function () {
+        if (rendimentoHashDocLoaded) applyRendimentoHashUpdate();
+      });
+
+      function renderAll() {
+        reconcileSelection();
+        var has = months.length > 0;
+        el("filters-section").hidden = !has;
+        el("hero").hidden = !has;
+        el("chart-title").hidden = !has;
+        el("chart-sub").hidden = !has;
+        el("chart-card").hidden = !has;
+        el("months-title").hidden = !has;
+        el("months-sub").hidden = !has;
+        var entries = filteredEntries();
+        updatePeriodMeta(entries);
+        renderHero(entries);
+        renderChart(entries);
+        renderMonths(entries);
+      }
+
+      /* ---------- Telinha do mês ---------- */
+      var FIELDS = [
+        ["in-income", "income"],
+        ["in-fixed", "fixed"],
+        ["in-reserve", "reserve"]
+      ];
+
+      /* Só a reserva aceita negativo (tirar da reserva num mês);
+         proventos e gastos fixos continuam não negativos. O sinal
+         pode vir em qualquer posição do texto digitado/colado. */
+      function parseValue(text, allowNegative) {
+        var clean = String(text).replace(/[−–]/g, "-").replace(/[^\d.,-]/g, "");
+        if (!clean) return 0;
+        if (!allowNegative && clean.indexOf("-") !== -1) return 0;
+        var negative = clean.indexOf("-") !== -1;
+        clean = clean.replace(/-/g, "");
+        if (clean.indexOf(",") !== -1) {
+          clean = clean.replace(/\./g, "").replace(",", ".");
+        }
+        var v = parseFloat(clean);
+        if (isNaN(v)) return 0;
+        return negative ? -v : Math.max(v, 0);
+      }
+
+      function renderComparison(m) {
+        var prev = openIndex > 0 ? months[openIndex - 1] : null;
+        if (!prev) {
+          el("comparison-title").textContent = "Comparação";
+          el("comparison-grid").innerHTML =
+            "<p class=\"comparison-empty\">Este é o primeiro mês da linha do tempo, " +
+            "ainda não há mês anterior para comparar.</p>";
+          return;
+        }
+        el("comparison-title").textContent = "Comparado a " + monthLabelLower(prev);
+        var metrics = [
+          ["Proventos", m.income, prev.income, true],
+          ["Gastos fixos", m.fixed, prev.fixed, false],
+          ["Reserva", m.reserve, prev.reserve, true, "reserve"],
+          ["Livre", freeOf(m), freeOf(prev), true]
+        ];
+        el("comparison-grid").innerHTML = metrics.map(function (metric) {
+          var delta = metric[1] - metric[2];
+          var deltaText;
+          var tone = "neutral";
+          if (delta === 0) {
+            deltaText = "Igual";
+          } else {
+            var sign = delta > 0 ? "+" : "−";
+            deltaText = sign + brl.format(Math.abs(delta));
+            if (metric[2] !== 0) {
+              deltaText += " (" + sign +
+                pctText(Math.abs((delta / Math.abs(metric[2])) * 100)) + ")";
+            }
+            tone = (delta > 0) === metric[3] ? "favorable" : "unfavorable";
+          }
+          /* Reserva do mês negativa: o delta dela é vermelho, mesmo
+             que tenha melhorado em relação ao mês anterior. */
+          if (metric[4] === "reserve" && m.reserve < 0) tone = "reserve-negative";
+          return "<div><span class=\"delta-label\">" + metric[0] + "</span>" +
+            "<span class=\"delta-value " + tone + "\">" + deltaText + "</span>" +
+            "<span class=\"delta-note\">era " + brl.format(metric[2]) + "</span></div>";
+        }).join("");
+      }
+
+      function renderSheet() {
+        var m = months[openIndex];
+        el("sheet-title").textContent = monthLabel(m);
+        var notice = el("sheet-notice");
+        if (openIndex === justAddedIndex && openIndex > 0) {
+          notice.hidden = false;
+          notice.textContent = "Novo mês criado com os valores de " +
+            monthLabelLower(months[openIndex - 1]) +
+            " como ponto de partida. Ajuste o que mudou.";
+        } else if (openIndex === justAddedIndex) {
+          notice.hidden = false;
+          notice.textContent = "Primeiro mês criado. Preencha os valores dele abaixo.";
+        } else {
+          notice.hidden = true;
+          notice.textContent = "";
+        }
+        FIELDS.forEach(function (f) {
+          var input = el(f[0]);
+          if (document.activeElement !== input) input.value = num2.format(m[f[1]]);
+        });
+        var free = freeOf(m);
+        var freeEl = el("sheet-free");
+        freeEl.textContent = brl.format(free);
+        freeEl.className = "c-value" + (free < 0 ? " negative" : "");
+        var pctEl = el("sheet-pct");
+        pctEl.textContent = pctText(pctOf(m));
+        /* % reservado negativo é reserva negativa: vermelho exclusivo,
+           igual ao valor da reserva no campo e nos pontinhos. */
+        pctEl.className = "c-value" + (m.reserve < 0 ? " reserve-negative" : "");
+        el("in-reserve").classList.toggle("reserve-negative", m.reserve < 0);
+        var reserveColor = m.reserve < 0 ? "var(--negative)" : "var(--reserve)";
+        el("reserve-dot").style.background = reserveColor;
+        el("sheet-pct-dot").style.background = reserveColor;
+        var w = barWidths(m);
+        el("sheet-bar-fixed").style.width = w[0] + "%";
+        el("sheet-bar-reserve").style.width = w[1] + "%";
+        el("sheet-bar-free").style.width = w[2] + "%";
+        renderComparison(m);
+        el("sheet-delete-btn").setAttribute("aria-label",
+          "Excluir " + monthLabelLower(m));
+        el("delete-confirm-text").textContent =
+          "Excluir " + monthLabelLower(m) +
+          "? Os valores desse mês serão removidos do painel e os totais recalculam sem ele.";
+        el("sheet-prev").disabled = openIndex === 0;
+        el("sheet-next").disabled = openIndex === months.length - 1;
+      }
+
+      function openSheet(i) {
+        openIndex = i;
+        setDeleteConfirm(false);
+        el("overlay").hidden = false;
+        document.body.style.overflow = "hidden";
+        renderSheet();
+        el("sheet-close").focus();
+      }
+
+      function closeSheet() {
+        el("overlay").hidden = true;
+        document.body.style.overflow = "";
+        var card = el("months").querySelector("[data-month=\"" + openIndex + "\"]");
+        var addCard = el("add-month-card");
+        if (card) card.focus();
+        else if (addCard) addCard.focus();
+        else if (el("first-month-select")) el("first-month-select").focus();
+        openIndex = -1;
+        justAddedIndex = -1;
+      }
+
+      /* O mais sempre cria o mês seguinte ao último com dados,
+         copiando os valores dele como sugestão editável, e já abre
+         a telinha do novo mês. Sem limite de meses ou anos. */
+      function addNextMonth() {
+        var last = lastMonth();
+        var ref = nextMonthRef();
+        months.push({
+          year: ref.year,
+          month: ref.month,
+          income: last.income,
+          fixed: last.fixed,
+          reserve: last.reserve
+        });
+        justAddedIndex = months.length - 1;
+        /* O mês novo entra na seleção, para o cartão dele aparecer
+           na lista ao fechar a telinha. */
+        reconcileSelection();
+        if (selectedMap) selectedMap[monthKey(months[justAddedIndex])] = true;
+        saveSelection();
+        renderFilters();
+        renderAll();
+        saveToFirestore();
+        openSheet(justAddedIndex);
+      }
+
+      function addFirstMonth(month, year) {
+        if (!(month >= 0 && month <= 11) || !(year >= 1900 && year <= 2200)) return;
+        months = [{ year: year, month: month, income: 0, fixed: 0, reserve: 0 }];
+        justAddedIndex = 0;
+        setSelectedKeys([monthKey(months[0])]);
+        saveSelection();
+        renderFilters();
+        renderAll();
+        saveToFirestore();
+        openSheet(0);
+      }
+
+      FIELDS.forEach(function (f) {
+        var input = el(f[0]);
+        input.addEventListener("input", function () {
+          if (openIndex < 0) return;
+          months[openIndex][f[1]] = parseValue(input.value, f[1] === "reserve");
+          renderSheet();
+          renderAll();
+          scheduleSave();
+        });
+        input.addEventListener("blur", function () {
+          if (openIndex < 0) return;
+          input.value = num2.format(months[openIndex][f[1]]);
+        });
+        input.addEventListener("focus", function () { input.select(); });
+      });
+
+      /* Excluir o mês aberto: pede confirmação na própria telinha
+         (nomeando mês e ano), remove, salva/sincroniza e fecha.
+         Funciona para qualquer mês, inclusive o último da linha do
+         tempo; totais, gráfico e cartões recalculam sem ele. */
+      function setDeleteConfirm(show) {
+        el("sheet-delete").hidden = show;
+        el("delete-confirm").hidden = !show;
+        if (show) el("delete-cancel").focus();
+      }
+      function deleteOpenMonth() {
+        if (openIndex < 0) return;
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+        months.splice(openIndex, 1);
+        justAddedIndex = -1;
+        /* A seleção ignora o mês excluído; se ele era o único
+           selecionado, o reconcile volta ao mês mais atual. */
+        setDeleteConfirm(false);
+        renderFilters();
+        renderAll();
+        saveToFirestore();
+        closeSheet();
+      }
+      el("sheet-delete-btn").addEventListener("click", function () {
+        setDeleteConfirm(true);
+      });
+      el("delete-cancel").addEventListener("click", function () {
+        setDeleteConfirm(false);
+        el("sheet-delete-btn").focus();
+      });
+      el("delete-confirm-btn").addEventListener("click", deleteOpenMonth);
+
+      el("sheet-close").addEventListener("click", closeSheet);
+      el("sheet-done").addEventListener("click", closeSheet);
+      el("sheet-prev").addEventListener("click", function () {
+        if (openIndex > 0) { openIndex -= 1; setDeleteConfirm(false); renderSheet(); }
+      });
+      el("sheet-next").addEventListener("click", function () {
+        if (openIndex < months.length - 1) {
+          openIndex += 1; setDeleteConfirm(false); renderSheet();
+        }
+      });
+      el("overlay").addEventListener("click", function (e) {
+        if (e.target === el("overlay")) closeSheet();
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape" || el("overlay").hidden) return;
+        if (!el("delete-confirm").hidden) {
+          setDeleteConfirm(false);
+          el("sheet-delete-btn").focus();
+        } else {
+          closeSheet();
+        }
+      });
+
+      el("btn-select-months").addEventListener("click", openPicker);
+      el("picker-close").addEventListener("click", closePicker);
+      el("picker-done").addEventListener("click", closePicker);
+      el("picker-overlay").addEventListener("click", function (e) {
+        if (e.target === el("picker-overlay")) closePicker();
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && !el("picker-overlay").hidden) closePicker();
+      });
+      el("picker-latest").addEventListener("click", function () {
+        if (!months.length) return;
+        setSelectedKeys([monthKey(lastMonth())]);
+        showPickerHint("");
+        applySelectionChange();
+      });
+      el("picker-all").addEventListener("click", function () {
+        setSelectedKeys(months.map(monthKey));
+        showPickerHint("");
+        applySelectionChange();
+      });
+      el("picker-groups").addEventListener("change", function (e) {
+        var input = e.target.closest("input[data-month-key]");
+        if (!input) return;
+        var key = input.getAttribute("data-month-key");
+        reconcileSelection();
+        if (!input.checked && selectedMonthsList().length === 1 &&
+            selectedMap[key]) {
+          /* Nunca fica vazio: o último mês selecionado não desmarca. */
+          input.checked = true;
+          showPickerHint("Selecione pelo menos um mês.");
+          return;
+        }
+        if (input.checked) selectedMap[key] = true;
+        else delete selectedMap[key];
+        showPickerHint("");
+        applySelectionChange();
+      });
+      el("picker-groups").addEventListener("click", function (e) {
+        var button = e.target.closest("button[data-year-toggle]");
+        if (!button) return;
+        var year = Number(button.getAttribute("data-year-toggle"));
+        reconcileSelection();
+        var yearMonths = months.filter(function (m) { return m.year === year; });
+        var allOn = yearMonths.every(function (m) { return selectedMap[monthKey(m)]; });
+        if (allOn) {
+          yearMonths.forEach(function (m) { delete selectedMap[monthKey(m)]; });
+          if (!selectedMonthsList().length) {
+            /* Limpar o único ano selecionado mantém o mês mais atual. */
+            selectedMap[monthKey(lastMonth())] = true;
+            showPickerHint("Pelo menos um mês fica selecionado: o mais atual.");
+          } else {
+            showPickerHint("");
+          }
+        } else {
+          yearMonths.forEach(function (m) { selectedMap[monthKey(m)] = true; });
+          showPickerHint("");
+        }
+        applySelectionChange();
+      });
+      el("chart-legend").addEventListener("click", function (e) {
+        var button = e.target.closest("button[data-series]");
+        if (!button) return;
+        var key = button.getAttribute("data-series");
+        var visibleCount = Object.keys(chartSeries).filter(function (k) {
+          return chartSeries[k];
+        }).length;
+        /* A última série visível não desliga: o gráfico nunca fica vazio. */
+        if (chartSeries[key] && visibleCount === 1) return;
+        chartSeries[key] = !chartSeries[key];
+        button.setAttribute("aria-pressed", String(chartSeries[key]));
+        saveChartSeries();
+        renderChart(filteredEntries());
+      });
+
+      /* ---------- Conta, sincronização e tour ---------- */
+      function showNotice(msg) {
+        var n = el("notice");
+        n.textContent = msg || "";
+        n.hidden = !msg;
+      }
+      function setSync(busy, text) {
+        el("sync-status").classList.toggle("busy", !!busy);
+        el("sync-text").textContent = text;
+      }
+
+      /* Tour de boas-vindas: aparece só no primeiro acesso da conta;
+         ao concluir ou pular, grava tourVisto e nunca mais mostra. */
+      var TOUR_STEPS = [
+        {
+          title: "Bem-vindo ao painel",
+          body: "O resumo mostra quanto dos seus proventos foi para a reserva, com os totais e a média por mês. Você começa zerado: adicione o primeiro mês escolhendo mês e ano, e depois o cartão tracejado cria os próximos, sem limite.",
+          visual:
+            '<svg width="88" height="88" viewBox="0 0 88 88" style="transform:rotate(-90deg)">' +
+            '<circle cx="44" cy="44" r="34" fill="none" stroke="var(--track)" stroke-width="10" />' +
+            '<circle cx="44" cy="44" r="34" fill="none" stroke="var(--fixed)" stroke-width="10" stroke-dasharray="96 214" />' +
+            '<circle cx="44" cy="44" r="34" fill="none" stroke="var(--reserve)" stroke-width="10" stroke-dasharray="43 214" stroke-dashoffset="-96" />' +
+            '<circle cx="44" cy="44" r="34" fill="none" stroke="var(--free)" stroke-width="10" stroke-dasharray="75 214" stroke-dashoffset="-139" />' +
+            "</svg>"
+        },
+        {
+          title: "Escolha os meses",
+          body: "O painel abre no mês mais atual. Em Selecionar meses você marca qualquer combinação, sem regra: janeiro de um ano e janeiro de outro, por exemplo. A seleção fica salva ao recarregar, e o resumo, o gráfico e os cartões mostram só os meses marcados.",
+          visual:
+            '<span class="chip on">Dezembro de 2026</span>' +
+            '<span class="chip">Janeiro de 2027</span>' +
+            '<span class="chip on">Janeiro de 2026</span>'
+        },
+        {
+          title: "Toque num mês para editar",
+          body: "Cada cartão abre a telinha do mês: ajuste proventos, gastos fixos e reserva e veja o valor livre e o % reservado recalculando na hora, com a comparação com o mês anterior.",
+          visual:
+            '<span class="bar tour-bar" aria-hidden="true">' +
+            '<i class="b-fixed" style="width:45%"></i>' +
+            '<i class="b-reserve" style="width:20%"></i>' +
+            '<i class="b-free" style="width:35%"></i></span>'
+        },
+        {
+          title: "Reserva acumulada",
+          body: "No resumo, a Reserva acumulada mostra o total que está na conta e, embaixo, a composição dele: quanto desse total é rendimento e quanto você guardou de fato, que é a soma das reservas dos meses. O rendimento já está dentro do total.",
+          visual:
+            '<span class="chip on">Saldo total</span>' +
+            '<span class="chip" style="color: var(--earnings-text); font-weight: 600">rendimento incluído</span>'
+        },
+        {
+          title: "Sincroniza entre aparelhos",
+          body: "Tudo fica salvo na sua conta automaticamente. Entre com o mesmo e-mail e senha no celular ou no computador e o painel estará igual.",
+          visual: '<span class="sync-pill"><i></i>Sincronizado</span>'
+        }
+      ];
+      var tourStep = 0;
+      var tourOpen = false;
+      var tourShownThisSession = false;
+
+      function renderTour() {
+        var step = TOUR_STEPS[tourStep];
+        var last = tourStep === TOUR_STEPS.length - 1;
+        el("tour-visual").innerHTML = step.visual;
+        el("tour-title").textContent = step.title;
+        el("tour-body").textContent = step.body;
+        el("tour-dots").innerHTML = TOUR_STEPS.map(function (_, i) {
+          return '<i class="' + (i === tourStep ? "on" : "") + '"></i>';
+        }).join("");
+        el("tour-skip").hidden = last;
+        el("tour-next").textContent = last ? "Começar" : "Próximo";
+      }
+      function openTour() {
+        if (tourOpen) return;
+        tourOpen = true;
+        tourShownThisSession = true;
+        tourStep = 0;
+        renderTour();
+        el("tour").hidden = false;
+        document.body.style.overflow = "hidden";
+        el("tour-next").focus();
+      }
+      function hideTour() {
+        tourOpen = false;
+        el("tour").hidden = true;
+        if (el("overlay").hidden) document.body.style.overflow = "";
+      }
+      function finishTour() {
+        hideTour();
+        saveToFirestore({ tourVisto: true });
+      }
+
+      /* Firebase: mesmo projeto do Painel da Graduação, coleção
+         separada (financeiro/{uid}) com os meses e o tourVisto. */
+      var firebaseConfig = {
+        apiKey: "AIzaSyA0PYr0-J0S7D57VHcdxuyfNZDnNCtp_8g",
+        authDomain: "painel-graduacao.firebaseapp.com",
+        projectId: "painel-graduacao",
+        storageBucket: "painel-graduacao.firebasestorage.app",
+        messagingSenderId: "571282370002",
+        appId: "1:571282370002:web:9b2a3ad443c297d73b2c0b"
+      };
+      var auth = null, db = null, userRef = null, unsubscribe = null, seeding = false;
+      var saveTimer = null;
+
+      function showScreen(name) {
+        el("screen-loading").hidden = name !== "loading";
+        el("screen-login").hidden = name !== "login";
+        el("screen-panel").hidden = name !== "panel";
+      }
+
+      function validMonths(list) {
+        if (!Array.isArray(list)) return [];
+        return list.filter(function (m) {
+          return m && Number.isInteger(m.year) && Number.isInteger(m.month) &&
+            m.month >= 0 && m.month <= 11;
+        }).map(function (m) {
+          return {
+            year: m.year, month: m.month,
+            income: Math.max(Number(m.income) || 0, 0),
+            fixed: Math.max(Number(m.fixed) || 0, 0),
+            reserve: Number(m.reserve) || 0
+          };
+        }).sort(function (a, b) {
+          return a.year - b.year || a.month - b.month;
+        });
+      }
+
+      function saveToFirestore(extra) {
+        if (!userRef) return Promise.resolve();
+        setSync(true, "Salvando…");
+        var data = {
+          meses: months,
+          atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+        };
+        /* Merge: o campo rendimentoAtual, escrito fora do painel,
+           fica intacto ao salvar os meses. */
+        if (extra) {
+          Object.keys(extra).forEach(function (k) { data[k] = extra[k]; });
+        }
+        return userRef.set(data, { merge: true }).then(function () {
+          setSync(false, "Sincronizado");
+        }).catch(function () {
+          setSync(true, "Sem sincronizar");
+          showNotice("Não consegui salvar a alteração. Verifique a conexão e tente de novo.");
+        });
+      }
+      /* Digitando valores, salva com uma pequena espera para não
+         gravar a cada tecla. */
+      function scheduleSave() {
+        if (!userRef) return;
+        setSync(true, "Salvando…");
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(function () { saveToFirestore(); }, 600);
+      }
+
+      function subscribe(user) {
+        if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+        userRef = db.collection("financeiro").doc(user.uid);
+        seeding = false;
+        tourShownThisSession = false;
+        rendimentoHashDocLoaded = false;
+        setSync(true, "Carregando…");
+        unsubscribe = userRef.onSnapshot(function (snap) {
+          if (!snap.exists) {
+            /* Primeiro acesso da conta: começa zerada, sem nenhum mês,
+               e apresenta o tour de boas-vindas. */
+            if (!seeding) {
+              seeding = true;
+              months = [];
+              rendimentoAtual = null;
+              selectedMap = null;
+              renderFilters();
+              renderAll();
+              saveToFirestore();
+              openTour();
+            }
+            return;
+          }
+          /* Eco da nossa própria gravação: a tela já reflete a mudança. */
+          if (snap.metadata.hasPendingWrites) return;
+          setSync(false, "Sincronizado");
+          months = validMonths(snap.data().meses);
+          rendimentoAtual = validRendimentoAtual(snap.data().rendimentoAtual);
+          /* Documento que já tem meses mas ainda não tem o campo
+             pronto: grava a âncora inicial nele (uma vez). Com uma
+             atualização válida no hash, ela tem prioridade e a
+             âncora não é gravada. */
+          if (!rendimentoAtual && months.length &&
+              !rendimentoHashAttempted && !parseRendimentoHash()) {
+            seedRendimentoAtual();
+          }
+          renderFilters();
+          renderAll();
+          if (!el("picker-overlay").hidden) renderPicker();
+          if (!el("overlay").hidden) {
+            if (openIndex >= 0 && openIndex < months.length) renderSheet();
+            else closeSheet();
+          }
+          /* Conta que ainda não viu o tour. */
+          if (snap.data().tourVisto !== true && !tourShownThisSession) openTour();
+          /* Documento carregado: aplica a atualização do hash, se
+             houver uma válida (uma única vez por carregamento). */
+          rendimentoHashDocLoaded = true;
+          applyRendimentoHashUpdate();
+        }, function () {
+          setSync(true, "Sem sincronizar");
+          showNotice("Não consegui carregar os dados sincronizados. Verifique a conexão e recarregue a página.");
+        });
+      }
+
+      /* ---------- Login ---------- */
+      var mode = "login"; /* ou "create" */
+      function loginError(msg) {
+        var e = el("login-error");
+        e.textContent = msg || "";
+        e.hidden = !msg;
+        if (msg) el("login-ok").hidden = true;
+      }
+      function loginOk(msg) {
+        var e = el("login-ok");
+        e.textContent = msg || "";
+        e.hidden = !msg;
+        if (msg) el("login-error").hidden = true;
+      }
+      function setMode(next) {
+        mode = next;
+        el("login-subtitle").textContent = mode === "create"
+          ? "Crie a sua conta para usar o painel"
+          : "Entre para ver o seu painel";
+        el("login-submit").textContent = mode === "create" ? "Criar conta" : "Entrar";
+        el("login-toggle").textContent = mode === "create" ? "Já tenho conta" : "Criar conta";
+        el("login-password").setAttribute("autocomplete",
+          mode === "create" ? "new-password" : "current-password");
+        loginError("");
+        loginOk("");
+      }
+      function friendlyAuthError(err) {
+        switch (err && err.code) {
+          case "auth/invalid-credential":
+          case "auth/wrong-password":
+          case "auth/user-not-found":
+            return "E-mail ou senha incorretos.";
+          case "auth/email-already-in-use":
+            return "Este e-mail já tem conta. Faça login.";
+          case "auth/weak-password":
+            return "A senha precisa ter pelo menos 6 caracteres.";
+          case "auth/invalid-email":
+            return "E-mail inválido.";
+          case "auth/too-many-requests":
+            return "Muitas tentativas. Aguarde um pouco e tente de novo.";
+          case "auth/network-request-failed":
+            return "Sem conexão. Verifique a internet e tente de novo.";
+          default:
+            return "Não consegui concluir. Tente de novo.";
+        }
+      }
+
+      function init() {
+        el("login-form").addEventListener("submit", function (e) {
+          e.preventDefault();
+          var email = el("login-email").value.trim();
+          var password = el("login-password").value;
+          if (!email || !password) {
+            loginError("Preencha e-mail e senha.");
+            return;
+          }
+          if (!auth) {
+            loginError("Não consegui carregar o serviço de login. Verifique a conexão e recarregue a página.");
+            return;
+          }
+          var btn = el("login-submit");
+          btn.disabled = true;
+          loginError("");
+          loginOk("");
+          var action = mode === "create"
+            ? auth.createUserWithEmailAndPassword(email, password)
+            : auth.signInWithEmailAndPassword(email, password);
+          action.catch(function (err) {
+            loginError(friendlyAuthError(err));
+          }).then(function () {
+            btn.disabled = false;
+          });
+        });
+        el("login-toggle").addEventListener("click", function () {
+          setMode(mode === "create" ? "login" : "create");
+        });
+        el("login-forgot").addEventListener("click", function () {
+          var email = el("login-email").value.trim();
+          if (!email) {
+            loginError("Digite o seu e-mail acima para receber o link de redefinição.");
+            el("login-email").focus();
+            return;
+          }
+          if (!auth) {
+            loginError("Não consegui carregar o serviço de login. Verifique a conexão e recarregue a página.");
+            return;
+          }
+          auth.sendPasswordResetEmail(email).then(function () {
+            loginOk("Enviei um link de redefinição para " + email + ".");
+          }).catch(function (err) {
+            loginError(friendlyAuthError(err));
+          });
+        });
+        el("btn-logout").addEventListener("click", function () {
+          if (auth) auth.signOut();
+        });
+
+        el("tour-next").addEventListener("click", function () {
+          if (tourStep < TOUR_STEPS.length - 1) {
+            tourStep += 1;
+            renderTour();
+            el("tour-next").focus();
+          } else {
+            finishTour();
+          }
+        });
+        el("tour-skip").addEventListener("click", finishTour);
+        el("tour-close").addEventListener("click", finishTour);
+        el("tour").addEventListener("click", function (e) {
+          if (e.target === el("tour")) finishTour();
+        });
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape" && tourOpen) finishTour();
+        });
+
+        if (typeof firebase === "undefined") {
+          showScreen("login");
+          loginError("Não consegui carregar o serviço de login. Verifique a conexão e recarregue a página.");
+          el("login-submit").disabled = true;
+          return;
+        }
+        firebase.initializeApp(firebaseConfig);
+        auth = firebase.auth();
+        db = firebase.firestore();
+
+        auth.onAuthStateChanged(function (user) {
+          if (user) {
+            el("account-email").textContent = user.email || "";
+            showNotice("");
+            months = [];
+            rendimentoAtual = null;
+            rendimentoSeedAttempted = false;
+            selectedMap = null;
+            savedSelection = loadSavedSelection();
+            renderFilters();
+            renderAll();
+            showScreen("panel");
+            subscribe(user);
+          } else {
+            if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+            userRef = null;
+            rendimentoHashDocLoaded = false;
+            if (saveTimer) clearTimeout(saveTimer);
+            months = [];
+            rendimentoAtual = null;
+            rendimentoSeedAttempted = false;
+            openIndex = -1;
+            justAddedIndex = -1;
+            el("overlay").hidden = true;
+            el("picker-overlay").hidden = true;
+            selectedMap = null;
+            hideTour();
+            document.body.style.overflow = "";
+            showScreen("login");
+          }
+        });
+      }
+
+      renderFilters();
+      renderAll();
+      init();
+    </script>
+  </body>
+</html>
