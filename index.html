@@ -14,8 +14,11 @@
          gastos fixos amarelo vivo, reserva verde menta, rendimento
          no mesmo verde menta da reserva, só na linha embaixo da Reserva acumulada no
          resumo (não aparece nos cartões nem no gráfico) e livre cinza
-         azulado. O vermelho é exclusivo da reserva negativa: barra
-         abaixo do zero, valor e % no cartão do mês. As variantes "-text" são os mesmos tons ajustados só
+         azulado. O gráfico do resumo é o inteiro dos proventos dos
+         meses selecionados, dividido só em gastos fixos, livre e
+         reserva, sem trilho neutro. O vermelho é exclusivo da reserva
+         negativa: fatia do gráfico, barra abaixo do zero, valor e %
+         no cartão do mês. As variantes "-text" são os mesmos tons ajustados só
          para texto pequeno ficar legível nos dois temas. */
       :root {
         color-scheme: light dark;
@@ -234,7 +237,26 @@
         align-items: center; justify-content: center;
       }
       .ring .pct { font-size: var(--fs-ring); font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+      .ring .pct.negative { color: var(--negative-text); }
       .ring .lbl { margin-top: 0.25rem; font-size: var(--fs-caption); font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; color: var(--dim); }
+      /* Legenda do gráfico do resumo: nomeia as três fatias do
+         inteiro (gastos fixos, livre e reserva do período) com a
+         cor de cada uma e o % sobre os proventos selecionados. */
+      .ring-legend {
+        width: 13rem; max-width: 100%; margin: 1.25rem 0 0; padding: 0;
+        list-style: none; display: flex; flex-direction: column; gap: 0.45rem;
+        font-size: var(--fs-secondary); font-weight: 500; color: var(--dim);
+      }
+      .ring-legend li { display: flex; align-items: center; gap: 0.5rem; }
+      .ring-legend i { width: 0.625rem; height: 0.625rem; border-radius: 3px; flex: none; }
+      .ring-legend .rl-name { flex: 1; min-width: 0; }
+      .ring-legend .rl-pct { color: var(--text); font-weight: 600; white-space: nowrap; }
+      .ring-legend li.negative { color: var(--negative-text); }
+      .ring-legend li.negative .rl-pct { color: var(--negative-text); }
+      .ring-note {
+        width: 13rem; max-width: 100%; margin: 0.625rem 0 0;
+        font-size: var(--fs-caption); color: var(--dim); line-height: 1.45;
+      }
       .hero-side {
         width: 100%; flex: 1;
         display: grid; grid-template-columns: 1fr 1fr; gap: 1.75rem 2rem;
@@ -623,14 +645,21 @@
           <div class="ring-box">
             <div class="ring" role="img" id="ring-img" aria-label="">
               <svg viewBox="0 0 200 200" aria-hidden="true">
-                <circle cx="100" cy="100" r="84" fill="none" stroke="var(--track)" stroke-width="18" />
-                <circle class="arc" id="arc-reserve" cx="100" cy="100" r="84" fill="none" stroke="var(--reserve)" stroke-width="18" />
+                <circle class="arc" id="arc-fixed" cx="100" cy="100" r="84" fill="none" stroke="var(--fixed)" stroke-width="18" stroke-dasharray="0 999" />
+                <circle class="arc" id="arc-free" cx="100" cy="100" r="84" fill="none" stroke="var(--free)" stroke-width="18" stroke-dasharray="0 999" />
+                <circle class="arc" id="arc-reserve" cx="100" cy="100" r="84" fill="none" stroke="var(--reserve)" stroke-width="18" stroke-dasharray="0 999" />
               </svg>
               <div class="center">
                 <span class="pct" id="ring-pct">–</span>
                 <span class="lbl">Reservado</span>
               </div>
             </div>
+            <ul class="ring-legend" aria-label="Legenda do gráfico: partes dos proventos dos meses selecionados">
+              <li><i style="background: var(--fixed)"></i><span class="rl-name">Gastos fixos</span><span class="rl-pct" id="ring-legend-fixed-pct">–</span></li>
+              <li><i style="background: var(--free)"></i><span class="rl-name">Livre</span><span class="rl-pct" id="ring-legend-free-pct">–</span></li>
+              <li id="ring-legend-reserve"><i id="ring-legend-reserve-dot" style="background: var(--reserve)"></i><span class="rl-name">Reserva do período</span><span class="rl-pct" id="ring-legend-reserve-pct">–</span></li>
+            </ul>
+            <p class="ring-note" id="ring-note" hidden>A parte vermelha é a reserva negativa do período, que voltou para o livre.</p>
           </div>
           <div class="hero-side">
             <dl class="stats" id="stats"></dl>
@@ -1066,22 +1095,56 @@
         var pct = t.income > 0 ? (savedShown / t.income) * 100 : 0;
 
         el("ring-pct").textContent = pctText(pct);
+        el("ring-pct").classList.toggle("negative", pct < 0);
         el("ring-img").setAttribute("aria-label",
-          "Anel de " + periodTitle().toLowerCase() + ": " + pctText(pct) +
-          " dos proventos reservados.");
+          "Gráfico de " + periodTitle().toLowerCase() +
+          ": o inteiro dos proventos (" + brl.format(t.income) +
+          ") dividido em gastos fixos de " + brl.format(t.fixed) +
+          ", livre de " + brl.format(t.free) +
+          " e reserva do período de " + brl.format(t.reserve) + ".");
 
-        /* Anel só com a parte reservada em verde, a partir do
-           topo; todo o resto é o trilho neutro, sem fatias de
-           gastos fixos ou livre. O arco usa o mesmo guardado de
-           fato do % no centro, para os dois baterem. Reserva
-           negativa não vira arco (o % no centro mostra o sinal)
-           e o arco nunca passa do fim do anel. */
+        /* O gráfico é o inteiro dos proventos dos meses
+           selecionados, formado só por gastos fixos, livre e
+           reserva do período: as três fatias fecham o total dos
+           proventos, sem trilho neutro e sem rendimento (que só
+           aparece na Reserva acumulada, ao lado). Com a reserva
+           do período negativa, ela continua visível em vermelho:
+           a fatia vermelha é o valor que voltou para o livre, por
+           isso a fatia cinza-azulada do livre encolhe esse mesmo
+           valor no desenho — cinza-azulado mais vermelho é o livre
+           inteiro, cada fatia proporcional ao seu valor, sem soma
+           errada. A legenda mostra os % reais sobre os proventos,
+           com o sinal negativo, somando 100%. */
         var C = 2 * Math.PI * 84;
-        var frac = t.income > 0
-          ? Math.max(0, Math.min(savedShown / t.income, 1)) : 0;
-        var arc = el("arc-reserve");
-        arc.setAttribute("stroke-dasharray", (frac * C) + " " + C);
-        arc.setAttribute("stroke-dashoffset", "0");
+        var ringParts = [
+          { arc: "arc-fixed", legendPct: "ring-legend-fixed-pct",
+            value: t.fixed, weight: Math.max(t.fixed, 0) },
+          { arc: "arc-free", legendPct: "ring-legend-free-pct",
+            value: t.free,
+            weight: Math.max(t.free - Math.max(-t.reserve, 0), 0) },
+          { arc: "arc-reserve", legendPct: "ring-legend-reserve-pct",
+            value: t.reserve, weight: Math.abs(t.reserve) }
+        ];
+        var ringTotal = ringParts.reduce(function (sum, part) {
+          return sum + part.weight;
+        }, 0);
+        var ringStart = 0;
+        ringParts.forEach(function (part) {
+          var len = ringTotal > 0 ? (part.weight / ringTotal) * C : 0;
+          var arc = el(part.arc);
+          arc.setAttribute("stroke-dasharray", len + " " + C);
+          arc.setAttribute("stroke-dashoffset", String(-ringStart));
+          ringStart += len;
+          el(part.legendPct).textContent = pctText(
+            t.income > 0 ? (part.value / t.income) * 100 : 0);
+        });
+        var reserveNegative = t.reserve < 0;
+        el("arc-reserve").setAttribute("stroke",
+          reserveNegative ? "var(--negative)" : "var(--reserve)");
+        el("ring-legend-reserve").classList.toggle("negative", reserveNegative);
+        el("ring-legend-reserve-dot").style.background =
+          reserveNegative ? "var(--negative)" : "var(--reserve)";
+        el("ring-note").hidden = !reserveNegative;
 
         var stats = [
           ["Proventos", "var(--income)", t.income],
