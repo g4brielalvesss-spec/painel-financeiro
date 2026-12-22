@@ -382,6 +382,29 @@
       .detail-row.d-pct.negative dt i { background: var(--negative); }
       .detail-row.d-pct.negative dd { color: var(--negative-text); }
       .month-sheet .sheet-actions { margin-top: 1.25rem; display: flex; justify-content: flex-end; }
+      /* Confirmação da calibração pelo hash: mesma folha do detalhe
+         do mês, acima das outras folhas e do tour, com os valores
+         que seriam aplicados e os botões de confirmar/cancelar. */
+      .confirm-overlay { z-index: 60; }
+      .confirm-sheet { max-width: 28rem; padding-bottom: 1.75rem; }
+      .confirm-rows .detail-row dt { font-size: var(--fs-body); }
+      .confirm-rows .detail-row dd {
+        font-size: 1.125rem; white-space: normal; min-width: 0;
+      }
+      .confirm-error {
+        margin: 1rem 0 0; font-size: var(--fs-secondary);
+        font-weight: 500; color: var(--fixed-text);
+      }
+      .confirm-actions { margin-top: 1.5rem; display: flex; gap: 0.75rem; }
+      .confirm-actions button {
+        flex: 1; border: 0; border-radius: 999px; padding: 0.75rem 1rem;
+        font-size: var(--fs-button); font-weight: 600; white-space: nowrap;
+      }
+      .btn-cancel { background: var(--track); color: var(--text); }
+      .confirm-actions button:disabled { opacity: 0.55; cursor: default; }
+      .confirm-actions button:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px;
+      }
       @media (max-width: 380px) {
         .detail-row dd { font-size: 1.1875rem; }
         .detail-row dt { font-size: var(--fs-body); }
@@ -672,6 +695,28 @@
         <dl class="detail-rows" id="month-detail-rows"></dl>
         <div class="sheet-actions">
           <button type="button" class="btn-primary" id="month-detail-back">Voltar</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Confirmação da calibração do rendimento vinda pelo hash:
+         só aparece com hash válido e usuário logado; sem confirmar,
+         nada é gravado -->
+    <div class="overlay confirm-overlay" id="rendimento-confirm-overlay" hidden>
+      <section class="card sheet confirm-sheet" role="alertdialog" aria-modal="true"
+               aria-labelledby="rendimento-confirm-title"
+               aria-describedby="rendimento-confirm-sub">
+        <div class="sheet-head">
+          <div>
+            <h3 id="rendimento-confirm-title">Confirmar atualização do rendimento</h3>
+            <p class="sheet-sub" id="rendimento-confirm-sub">Confira os valores que serão aplicados ao painel. Nada muda até você confirmar.</p>
+          </div>
+        </div>
+        <dl class="detail-rows confirm-rows" id="rendimento-confirm-rows"></dl>
+        <p class="confirm-error" id="rendimento-confirm-error" role="alert" hidden></p>
+        <div class="confirm-actions">
+          <button type="button" class="btn-cancel" id="rendimento-confirm-cancel">Cancelar</button>
+          <button type="button" class="btn-primary" id="rendimento-confirm-apply">Confirmar</button>
         </div>
       </section>
     </div>
@@ -1319,11 +1364,17 @@
          (ver saveToFirestore). Mudança vinda de fora, pelo snapshot,
          atualiza esta referência sem reiniciar o segmento. */
       var lastSavedGuardado = null;
-      /* Calibração pelo hash: no máximo uma tentativa de gravação
-         por carregamento da página (a flag nunca é zerada, nem ao
-         sair e entrar de novo), e só depois que o documento do
-         usuário logado carregou. */
-      var rendimentoHashAttempted = false;
+      /* Calibração pelo hash: os valores só são gravados depois da
+         confirmação na tela, e a confirmação só aparece depois que
+         o documento do usuário logado carregou. Hash presente neste
+         carregamento (válido ou não) também impede semear o
+         fallback, mesmo depois de cancelar e limpar o hash. */
+      var rendimentoHashPending = null;
+      var rendimentoHashSaving = false;
+      /* Hash já confirmado ou cancelado que não deu para limpar da
+         URL: não reabre a confirmação enquanto ele continuar lá. */
+      var rendimentoHashDismissed = null;
+      var rendimentoHashSuppressSeed = false;
       var rendimentoHashDocLoaded = false;
 
       function finiteNumber(value) {
@@ -1584,12 +1635,14 @@
           params.has("atualizadoEm") || params.has("guardadoBase") ||
           params.has("taxaDiaria"));
       }
-      /* Calibração mensal externa pelo hash, sem elemento visual:
+      /* Calibração mensal externa pelo hash:
          #rendimento=VALOR&total=VALOR&atualizadoEm=AAAA-MM-DD, com
          &guardadoBase=VALOR e &taxaDiaria=VALOR opcionais. Números
          precisam ser finitos, a data precisa ser real e a taxa,
          positiva e razoável; parâmetro ausente ou inválido devolve
-         null e nada é gravado. */
+         null, nada é gravado e nenhuma confirmação aparece. Hash
+         válido só mostra a confirmação com os valores; a gravação
+         acontece apenas se confirmar. */
       function parseRendimentoHash() {
         var params = rendimentoHashParams();
         if (!params) return null;
@@ -1626,18 +1679,119 @@
         };
       }
 
-      /* Grava somente o campo rendimentoAtual (merge, sem tocar em
-         meses nem em nenhum outro campo) no documento do próprio
-         usuário logado. Sem guardadoBase no hash, vale a soma atual
-         das reservas; sem taxaDiaria, preserva a da calibração atual
-         ou usa a taxa padrão. Ao gravar, limpa o hash sem recarregar
-         e a tela já mostra o novo cálculo. Se falhar, o hash fica na
-         URL e nada muda na tela. */
-      function applyRendimentoHashUpdate() {
-        if (rendimentoHashAttempted || !userRef) return;
+      function clearRendimentoHash() {
+        var before = window.location.hash;
+        try {
+          window.history.replaceState(null, "",
+            window.location.pathname + window.location.search);
+        } catch (e) { /* hash continua na URL; a guarda abaixo segura */ }
+        rendimentoHashDismissed =
+          before && window.location.hash === before ? before : null;
+      }
+      function sameRendimentoHashUpdate(a, b) {
+        return a.total === b.total && a.rendimento === b.rendimento &&
+          a.atualizadoEm === b.atualizadoEm &&
+          a.guardadoBase === b.guardadoBase &&
+          a.taxaDiaria === b.taxaDiaria;
+      }
+      function formatCalibrationDate(value) {
+        var parts = value.split("-");
+        return Number(parts[2]) + " de " +
+          MONTH_NAMES[Number(parts[1]) - 1].toLowerCase() +
+          " de " + parts[0];
+      }
+      /* Mostra todos os valores presentes no hash que seriam
+         aplicados: total e rendimento em reais com centavos, a
+         data de atualizadoEm e, quando vierem no hash, o
+         guardadoBase em reais e a taxaDiaria em % por dia útil. */
+      function renderRendimentoConfirmation(update) {
+        var rows = [
+          ["Total na conta", "var(--reserve)", brl.format(update.total)],
+          ["Rendimento", "var(--reserve)", brl.format(update.rendimento)]
+        ];
+        if (update.guardadoBase !== null) {
+          rows.push(["Guardado base", "var(--reserve)",
+            brl.format(update.guardadoBase)]);
+        }
+        if (update.taxaDiaria !== null) {
+          rows.push(["Taxa diária", "var(--accent)",
+            (update.taxaDiaria * 100).toLocaleString("pt-BR", {
+              maximumFractionDigits: 6
+            }) + "% por dia útil"]);
+        }
+        rows.push(["Atualizado em", "var(--free)",
+          formatCalibrationDate(update.atualizadoEm)]);
+        el("rendimento-confirm-rows").innerHTML = rows.map(function (row) {
+          return "<div class=\"detail-row\"><dt><i style=\"background: " +
+            row[1] + "\"></i>" + row[0] + "</dt><dd>" + row[2] +
+            "</dd></div>";
+        }).join("");
+      }
+      function setRendimentoConfirmationSaving(saving) {
+        el("rendimento-confirm-cancel").disabled = saving;
+        var apply = el("rendimento-confirm-apply");
+        apply.disabled = saving;
+        apply.textContent = saving ? "Salvando…" : "Confirmar";
+      }
+      function hideRendimentoConfirmation() {
+        el("rendimento-confirm-overlay").hidden = true;
+        el("rendimento-confirm-error").hidden = true;
+        setRendimentoConfirmationSaving(false);
+        if (el("picker-overlay").hidden && el("month-overlay").hidden &&
+            el("tour").hidden) {
+          document.body.style.overflow = "";
+        }
+      }
+      /* Com hash válido e o documento do usuário logado já
+         carregado, mostra a confirmação sem gravar nada. Sem hash
+         ou com hash inválido, não mostra nada. Chamadas repetidas
+         (cada snapshot) com os mesmos valores não remontam a folha,
+         para não apagar um erro de gravação nem tirar o foco. */
+      function maybeShowRendimentoConfirmation() {
+        if (!userRef || !rendimentoHashDocLoaded ||
+            rendimentoHashSaving) return;
+        if (hasRendimentoHashParams()) rendimentoHashSuppressSeed = true;
+        if (rendimentoHashDismissed &&
+            window.location.hash !== rendimentoHashDismissed) {
+          rendimentoHashDismissed = null;
+        }
+        if (rendimentoHashDismissed) return;
         var update = parseRendimentoHash();
         if (!update) return;
-        rendimentoHashAttempted = true;
+        var overlay = el("rendimento-confirm-overlay");
+        if (rendimentoHashPending && !overlay.hidden &&
+            sameRendimentoHashUpdate(rendimentoHashPending, update)) return;
+        rendimentoHashPending = update;
+        renderRendimentoConfirmation(update);
+        el("rendimento-confirm-error").hidden = true;
+        setRendimentoConfirmationSaving(false);
+        var wasHidden = overlay.hidden;
+        overlay.hidden = false;
+        document.body.style.overflow = "hidden";
+        /* Foco no Cancelar: Enter ou Espaço sem querer não aplica. */
+        if (wasHidden) el("rendimento-confirm-cancel").focus();
+      }
+      /* Cancelar não grava nem altera valor algum: só fecha e limpa
+         o hash sem recarregar. Durante a gravação não cancela, para
+         não fechar antes de saber se gravou. */
+      function cancelRendimentoConfirmation() {
+        if (rendimentoHashSaving || !rendimentoHashPending) return;
+        rendimentoHashPending = null;
+        hideRendimentoConfirmation();
+        clearRendimentoHash();
+      }
+      /* Confirmar grava uma única vez somente o campo
+         rendimentoAtual (merge, sem tocar em meses nem em nenhum
+         outro campo) no documento do próprio usuário logado. Sem
+         guardadoBase no hash, vale a soma atual das reservas; sem
+         taxaDiaria, preserva a da calibração atual ou usa a taxa
+         padrão. Só fecha e limpa o hash depois que a gravação dá
+         certo; se falhar, a confirmação continua aberta, com o
+         hash na URL, para tentar de novo ou cancelar. */
+      function confirmRendimentoConfirmation() {
+        if (rendimentoHashSaving || !rendimentoHashPending ||
+            !userRef) return;
+        var update = rendimentoHashPending;
         var calibration = {
           total: update.total,
           rendimento: update.rendimento,
@@ -1650,26 +1804,63 @@
             : update.taxaDiaria
         };
         var ref = userRef;
+        rendimentoHashSaving = true;
+        el("rendimento-confirm-error").hidden = true;
+        setRendimentoConfirmationSaving(true);
         ref.set({ rendimentoAtual: calibration }, { merge: true })
           .then(function () {
-            try {
-              window.history.replaceState(null, "",
-                window.location.pathname + window.location.search);
-            } catch (e) { /* sem limpar o hash, a flag impede regravar */ }
+            rendimentoHashSaving = false;
+            if (rendimentoHashPending === update) {
+              rendimentoHashPending = null;
+            }
+            hideRendimentoConfirmation();
+            clearRendimentoHash();
             if (userRef === ref) {
               rendimentoAtual = calibration;
               renderAll();
             }
           })
           .catch(function () {
-            /* mantém a calibração anterior e o hash na URL */
+            rendimentoHashSaving = false;
+            setRendimentoConfirmationSaving(false);
+            /* Se saiu e entrou de novo durante a gravação, a folha
+               tinha fechado: reabre com os mesmos valores do hash. */
+            if (el("rendimento-confirm-overlay").hidden) {
+              maybeShowRendimentoConfirmation();
+            }
+            if (!el("rendimento-confirm-overlay").hidden) {
+              var error = el("rendimento-confirm-error");
+              error.textContent =
+                "Não consegui salvar. Verifique a conexão e tente de novo, ou cancele.";
+              error.hidden = false;
+            }
           });
       }
+      el("rendimento-confirm-cancel").addEventListener("click",
+        cancelRendimentoConfirmation);
+      el("rendimento-confirm-apply").addEventListener("click",
+        confirmRendimentoConfirmation);
+      el("rendimento-confirm-overlay").addEventListener("click", function (e) {
+        if (e.target === el("rendimento-confirm-overlay")) {
+          cancelRendimentoConfirmation();
+        }
+      });
+      /* Escape cancela a confirmação (sem gravar) e não fecha as
+         folhas que estiverem abertas embaixo dela. */
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" &&
+            !el("rendimento-confirm-overlay").hidden) {
+          e.stopPropagation();
+          cancelRendimentoConfirmation();
+        }
+      }, true);
 
       /* Hash colado com o painel já aberto e o documento já
-         carregado também vale, respeitando a tentativa única. */
+         carregado também pede confirmação. Antes do login, nada
+         acontece: a confirmação aparece depois que o documento
+         carrega. */
       window.addEventListener("hashchange", function () {
-        if (rendimentoHashDocLoaded) applyRendimentoHashUpdate();
+        if (rendimentoHashDocLoaded) maybeShowRendimentoConfirmation();
       });
 
       function renderAll() {
@@ -1974,11 +2165,13 @@
           rendimentoAtual = validRendimentoAtual(snap.data().rendimentoAtual);
           lastSavedGuardado = guardadoAtual();
           /* Documento que já tem meses mas ainda não tem calibração:
-             grava o fallback nele (uma vez). Uma calibração pelo hash
-             tem prioridade; parâmetros de hash inválidos não gravam
-             nada, nem o fallback, neste carregamento. */
+             grava o fallback nele (uma vez). Hash presente neste
+             carregamento tem prioridade e impede o fallback, mesmo
+             se os parâmetros forem inválidos ou a confirmação for
+             cancelada: nesses casos nada é gravado. */
+          if (hasRendimentoHashParams()) rendimentoHashSuppressSeed = true;
           if (!rendimentoAtual && months.length &&
-              !rendimentoHashAttempted && !hasRendimentoHashParams()) {
+              !rendimentoHashSuppressSeed) {
             seedRendimentoAtual();
           }
           renderFilters();
@@ -1986,10 +2179,10 @@
           if (!el("picker-overlay").hidden) renderPicker();
           /* Conta que ainda não viu o tour. */
           if (snap.data().tourVisto !== true && !tourShownThisSession) openTour();
-          /* Documento carregado: aplica a atualização do hash, se
-             houver uma válida (uma única vez por carregamento). */
+          /* Documento carregado: se houver hash válido, mostra a
+             confirmação com os valores; só grava se confirmar. */
           rendimentoHashDocLoaded = true;
-          applyRendimentoHashUpdate();
+          maybeShowRendimentoConfirmation();
         }, function () {
           setSync(true, "Sem sincronizar");
           showNotice("Não consegui carregar os dados sincronizados. Verifique a conexão e recarregue a página.");
@@ -2145,6 +2338,11 @@
             lastSavedGuardado = null;
             el("picker-overlay").hidden = true;
             el("month-overlay").hidden = true;
+            /* Sair fecha a confirmação sem gravar; o hash fica na
+               URL e ela volta depois do próximo login. Uma gravação
+               já em andamento não é interrompida nem repetida. */
+            rendimentoHashPending = null;
+            hideRendimentoConfirmation();
             detailMonthKey = null;
             selectedMap = null;
             hideTour();
