@@ -60,7 +60,6 @@
         --fs-field: 1rem;
         --fs-body: 0.9375rem;
         --fs-stat: 1.5rem;
-        --fs-ring: 2.5rem;
         --fs-sheet-title: 1.5rem;
       }
       @media (prefers-color-scheme: dark) {
@@ -228,33 +227,33 @@
       @media (min-width: 640px) { .hero { padding: 2.5rem; } }
       .hero-in { display: flex; flex-direction: column; align-items: center; gap: 2.5rem; }
       @media (min-width: 640px) { .hero-in { flex-direction: row; gap: 3.5rem; } }
-      .ring-box { display: flex; flex-direction: column; align-items: center; flex: none; }
-      .ring { position: relative; width: 13rem; height: 13rem; }
+      .ring-box {
+        display: flex; flex-direction: column; align-items: center; flex: none;
+        width: min(18rem, 100%);
+      }
+      /* A caixa do gráfico reserva uma margem ao redor do anel para
+         o percentual de cada fatia ficar ao lado dela, fora do anel:
+         sem percentual no centro, sem legenda embaixo e sem
+         percentual nas linhas de valores do resumo. A posição de
+         cada percentual (left/top) é calculada no renderHero a
+         partir do meio da fatia correspondente. */
+      .ring-wrap { position: relative; width: 100%; aspect-ratio: 1; }
+      .ring { position: absolute; inset: 13.9%; }
       .ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
       .ring .arc { transition: stroke-dasharray 0.5s ease, stroke-dashoffset 0.5s ease; }
-      .ring .center {
-        position: absolute; inset: 0; display: flex; flex-direction: column;
-        align-items: center; justify-content: center;
+      .ring-pct {
+        position: absolute; transform: translate(-50%, -50%);
+        font-size: var(--fs-card-title); font-weight: 600;
+        line-height: 1; white-space: nowrap; pointer-events: none;
       }
-      .ring .pct { font-size: var(--fs-ring); font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
-      .ring .pct.negative { color: var(--negative-text); }
-      .ring .lbl { margin-top: 0.25rem; font-size: var(--fs-caption); font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; color: var(--dim); }
-      /* Legenda do gráfico do resumo: nomeia as três fatias do
-         inteiro (gastos fixos, livre e reserva do período) com a
-         cor de cada uma e o % sobre os proventos selecionados. */
-      .ring-legend {
-        width: 13rem; max-width: 100%; margin: 1.25rem 0 0; padding: 0;
-        list-style: none; display: flex; flex-direction: column; gap: 0.45rem;
-        font-size: var(--fs-secondary); font-weight: 500; color: var(--dim);
-      }
-      .ring-legend li { display: flex; align-items: center; gap: 0.5rem; }
-      .ring-legend i { width: 0.625rem; height: 0.625rem; border-radius: 3px; flex: none; }
-      .ring-legend .rl-name { flex: 1; min-width: 0; }
-      .ring-legend .rl-pct { color: var(--text); font-weight: 600; white-space: nowrap; }
-      .ring-legend li.negative { color: var(--negative-text); }
-      .ring-legend li.negative .rl-pct { color: var(--negative-text); }
+      .ring-pct-fixed { color: var(--fixed-text); }
+      .ring-pct-free { color: var(--free-text); }
+      .ring-pct-reserve { color: var(--reserve-text); }
+      .ring-pct-reserve.negative { color: var(--negative-text); }
+      /* Só fica a nota curta quando a reserva do período está
+         negativa, embaixo do gráfico. */
       .ring-note {
-        width: 13rem; max-width: 100%; margin: 0.625rem 0 0;
+        width: 13rem; max-width: 100%; margin: 0.5rem 0 0;
         font-size: var(--fs-caption); color: var(--dim); line-height: 1.45;
       }
       .hero-side {
@@ -643,22 +642,21 @@
       <section class="card hero" id="hero" aria-label="Resumo do período">
         <div class="hero-in">
           <div class="ring-box">
-            <div class="ring" role="img" id="ring-img" aria-label="">
-              <svg viewBox="0 0 200 200" aria-hidden="true">
-                <circle class="arc" id="arc-fixed" cx="100" cy="100" r="84" fill="none" stroke="var(--fixed)" stroke-width="18" stroke-dasharray="0 999" />
-                <circle class="arc" id="arc-free" cx="100" cy="100" r="84" fill="none" stroke="var(--free)" stroke-width="18" stroke-dasharray="0 999" />
-                <circle class="arc" id="arc-reserve" cx="100" cy="100" r="84" fill="none" stroke="var(--reserve)" stroke-width="18" stroke-dasharray="0 999" />
-              </svg>
-              <div class="center">
-                <span class="pct" id="ring-pct">–</span>
-                <span class="lbl">Reservado</span>
+            <div class="ring-wrap">
+              <div class="ring" role="img" id="ring-img" aria-label="">
+                <svg viewBox="0 0 200 200" aria-hidden="true">
+                  <circle class="arc" id="arc-fixed" cx="100" cy="100" r="84" fill="none" stroke="var(--fixed)" stroke-width="18" stroke-dasharray="0 999" />
+                  <circle class="arc" id="arc-free" cx="100" cy="100" r="84" fill="none" stroke="var(--free)" stroke-width="18" stroke-dasharray="0 999" />
+                  <circle class="arc" id="arc-reserve" cx="100" cy="100" r="84" fill="none" stroke="var(--reserve)" stroke-width="18" stroke-dasharray="0 999" />
+                </svg>
               </div>
+              <!-- Percentual de cada fatia, ao lado da cor dela no
+                   gráfico (posição e texto vêm do renderHero; o
+                   aria-label do gráfico já traz os mesmos números) -->
+              <span class="ring-pct ring-pct-fixed" id="pct-fixed" aria-hidden="true"></span>
+              <span class="ring-pct ring-pct-free" id="pct-free" aria-hidden="true"></span>
+              <span class="ring-pct ring-pct-reserve" id="pct-reserve" aria-hidden="true"></span>
             </div>
-            <ul class="ring-legend" aria-label="Legenda do gráfico: partes dos proventos dos meses selecionados">
-              <li><i style="background: var(--fixed)"></i><span class="rl-name">Gastos fixos</span><span class="rl-pct" id="ring-legend-fixed-pct">–</span></li>
-              <li><i style="background: var(--free)"></i><span class="rl-name">Livre</span><span class="rl-pct" id="ring-legend-free-pct">–</span></li>
-              <li id="ring-legend-reserve"><i id="ring-legend-reserve-dot" style="background: var(--reserve)"></i><span class="rl-name">Reserva do período</span><span class="rl-pct" id="ring-legend-reserve-pct">–</span></li>
-            </ul>
             <p class="ring-note" id="ring-note" hidden>A parte vermelha é a reserva negativa do período, que voltou para o livre.</p>
           </div>
           <div class="hero-side">
@@ -918,6 +916,14 @@
         if (Math.abs(v) < 0.05) v = 0;
         return v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
       }
+      /* Percentual ao lado de cada fatia do gráfico do resumo:
+         sempre uma casa decimal, com vírgula. */
+      function sharePctText(v) {
+        if (Math.abs(v) < 0.05) v = 0;
+        return v.toLocaleString("pt-BR", {
+          minimumFractionDigits: 1, maximumFractionDigits: 1
+        }) + "%";
+      }
       function el(id) { return document.getElementById(id); }
       function monthLabel(m) { return MONTH_NAMES[m.month] + " de " + m.year; }
       function monthLabelLower(m) { return MONTH_NAMES[m.month].toLowerCase() + " de " + m.year; }
@@ -1085,23 +1091,20 @@
         var guardadoCents = estimate.guardadoCents;
         var reserveTotalCents = estimate.totalCents;
         var reserveTotal = reserveTotalCents / 100;
-        var allSelected = isAllSelected();
-        var savedShown = allSelected ? guardadoCents / 100 : t.reserve;
-        /* O % reservado no centro do anel é sobre o guardado de
-           fato (com todos os meses, a soma das reservas lançadas),
-           nunca sobre o total na conta: rendimento não é parte do
-           que foi guardado dos proventos. Num recorte parcial,
-           savedShown é o lançado naquele recorte. */
-        var pct = t.income > 0 ? (savedShown / t.income) * 100 : 0;
-
-        el("ring-pct").textContent = pctText(pct);
-        el("ring-pct").classList.toggle("negative", pct < 0);
+        /* Parte de cada categoria nos proventos dos meses
+           selecionados, para o percentual ao lado de cada fatia. */
+        function shareOf(value) {
+          return t.income > 0 ? (value / t.income) * 100 : 0;
+        }
         el("ring-img").setAttribute("aria-label",
           "Gráfico de " + periodTitle().toLowerCase() +
           ": o inteiro dos proventos (" + brl.format(t.income) +
           ") dividido em gastos fixos de " + brl.format(t.fixed) +
+          " (" + sharePctText(shareOf(t.fixed)) + ")" +
           ", livre de " + brl.format(t.free) +
-          " e reserva do período de " + brl.format(t.reserve) + ".");
+          " (" + sharePctText(shareOf(t.free)) + ")" +
+          " e reserva do período de " + brl.format(t.reserve) +
+          " (" + sharePctText(shareOf(t.reserve)) + ").");
 
         /* O gráfico é o inteiro dos proventos dos meses
            selecionados, formado só por gastos fixos, livre e
@@ -1113,17 +1116,20 @@
            isso a fatia cinza-azulada do livre encolhe esse mesmo
            valor no desenho — cinza-azulado mais vermelho é o livre
            inteiro, cada fatia proporcional ao seu valor, sem soma
-           errada. A legenda mostra os % reais sobre os proventos,
-           com o sinal negativo, somando 100%. */
+           errada. O percentual de cada parte fica ao lado da fatia
+           dela, fora do anel e no tom da cor correspondente: nada
+           no centro, nenhuma legenda embaixo e nenhum percentual
+           nas linhas de valores. Só a nota curta da reserva
+           negativa fica sob o gráfico. */
         var C = 2 * Math.PI * 84;
         var ringParts = [
-          { arc: "arc-fixed", legendPct: "ring-legend-fixed-pct",
-            value: t.fixed, weight: Math.max(t.fixed, 0) },
-          { arc: "arc-free", legendPct: "ring-legend-free-pct",
-            value: t.free,
-            weight: Math.max(t.free - Math.max(-t.reserve, 0), 0) },
-          { arc: "arc-reserve", legendPct: "ring-legend-reserve-pct",
-            value: t.reserve, weight: Math.abs(t.reserve) }
+          { arc: "arc-fixed", pct: "pct-fixed",
+            weight: Math.max(t.fixed, 0), share: shareOf(t.fixed) },
+          { arc: "arc-free", pct: "pct-free",
+            weight: Math.max(t.free - Math.max(-t.reserve, 0), 0),
+            share: shareOf(t.free) },
+          { arc: "arc-reserve", pct: "pct-reserve",
+            weight: Math.abs(t.reserve), share: shareOf(t.reserve) }
         ];
         var ringTotal = ringParts.reduce(function (sum, part) {
           return sum + part.weight;
@@ -1134,16 +1140,23 @@
           var arc = el(part.arc);
           arc.setAttribute("stroke-dasharray", len + " " + C);
           arc.setAttribute("stroke-dashoffset", String(-ringStart));
+          /* Percentual encostado na fatia: no ângulo do meio dela
+             (o desenho começa no topo e gira no sentido horário),
+             um pouco fora da borda do anel, dentro da margem que
+             a .ring-wrap reserva ao redor. */
+          var label = el(part.pct);
+          label.textContent = sharePctText(part.share);
+          var mid = ringTotal > 0
+            ? (ringStart + len / 2) / C : 0;
+          var angle = (-90 + mid * 360) * Math.PI / 180;
+          label.style.left = (50 + 43.5 * Math.cos(angle)) + "%";
+          label.style.top = (50 + 43.5 * Math.sin(angle)) + "%";
           ringStart += len;
-          el(part.legendPct).textContent = pctText(
-            t.income > 0 ? (part.value / t.income) * 100 : 0);
         });
         var reserveNegative = t.reserve < 0;
         el("arc-reserve").setAttribute("stroke",
           reserveNegative ? "var(--negative)" : "var(--reserve)");
-        el("ring-legend-reserve").classList.toggle("negative", reserveNegative);
-        el("ring-legend-reserve-dot").style.background =
-          reserveNegative ? "var(--negative)" : "var(--reserve)";
+        el("pct-reserve").classList.toggle("negative", reserveNegative);
         el("ring-note").hidden = !reserveNegative;
 
         var stats = [
