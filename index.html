@@ -748,6 +748,28 @@
       </section>
     </div>
 
+    <!-- Confirmação do lançamento de mês vindo pelo hash interno:
+         só aparece com hash válido e usuário logado; sem confirmar,
+         nada é gravado -->
+    <div class="overlay confirm-overlay" id="mes-confirm-overlay" hidden>
+      <section class="card sheet confirm-sheet" role="alertdialog" aria-modal="true"
+               aria-labelledby="mes-confirm-title"
+               aria-describedby="mes-confirm-sub">
+        <div class="sheet-head">
+          <div>
+            <h3 id="mes-confirm-title">Confirmar lançamento do mês</h3>
+            <p class="sheet-sub" id="mes-confirm-sub">Confira os valores que serão aplicados ao painel. Nada muda até você confirmar.</p>
+          </div>
+        </div>
+        <dl class="detail-rows confirm-rows" id="mes-confirm-rows"></dl>
+        <p class="confirm-error" id="mes-confirm-error" role="alert" hidden></p>
+        <div class="confirm-actions">
+          <button type="button" class="btn-cancel" id="mes-confirm-cancel">Cancelar</button>
+          <button type="button" class="btn-primary" id="mes-confirm-apply">Confirmar</button>
+        </div>
+      </section>
+    </div>
+
     <!-- Tour de boas-vindas: aparece só no primeiro acesso da conta -->
     <div class="tour-overlay" id="tour" hidden>
       <div class="card tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-body">
@@ -1814,7 +1836,7 @@
         el("rendimento-confirm-error").hidden = true;
         setRendimentoConfirmationSaving(false);
         if (el("picker-overlay").hidden && el("month-overlay").hidden &&
-            el("tour").hidden) {
+            el("tour").hidden && el("mes-confirm-overlay").hidden) {
           document.body.style.overflow = "";
         }
       }
@@ -1936,8 +1958,333 @@
          acontece: a confirmação aparece depois que o documento
          carrega. */
       window.addEventListener("hashchange", function () {
-        if (rendimentoHashDocLoaded) maybeShowRendimentoConfirmation();
+        if (rendimentoHashDocLoaded) {
+          maybeShowRendimentoConfirmation();
+          maybeShowMesConfirmation();
+        }
       });
+
+      /* ---------- Lançamento de mês pelo hash interno ----------
+         O painel continua somente para consulta no uso normal: sem
+         hash, não há confirmação nem caminho visível de edição. O
+         lançamento de valores de um mês chega por um hash interno,
+         no mesmo espírito da calibração do rendimento:
+           #mes=AAAA-MM&reserva=100.00
+         com pelo menos um entre proventos, gastosFixos e reserva,
+         valores decimais com ponto e no máximo duas casas. Mês
+         existente é atualizado parcialmente, preservando os campos
+         não informados e os demais meses; mês novo entra com zero
+         nos campos omitidos. A validação é estrita: mês 01-12, ano
+         entre 2000 e 2100, números finitos de magnitude razoável,
+         proventos e gastosFixos não negativos, reserva podendo ser
+         negativa, e nenhum parâmetro desconhecido ou repetido.
+         Hash inválido não mostra confirmação, não grava nada e é
+         limpo sem recarregar. Hash com parâmetros da calibração
+         (#rendimento=...) é da calibração e não é tocado aqui.
+         Hash válido só mostra a confirmação depois do login e do
+         carregamento dos dados, com mês, valores atuais e novos de
+         cada campo informado e o guardado total atual e novo;
+         cancelar limpa o hash sem gravar e confirmar grava uma
+         única vez, com merge. */
+      var MES_HASH_KEYS = ["mes", "proventos", "gastosFixos", "reserva"];
+      var MES_HASH_FIELDS = [
+        ["proventos", "income", "Proventos", "var(--income)"],
+        ["gastosFixos", "fixed", "Gastos fixos", "var(--fixed)"],
+        ["reserva", "reserve", "Reserva", "var(--reserve)"]
+      ];
+      var MES_HASH_MAX = 10000000;
+      var mesHashPending = null;
+      var mesHashSaving = false;
+      var mesHashDismissed = null;
+
+      function hasMesHashParams() {
+        var params = rendimentoHashParams();
+        if (!params || hasRendimentoHashParams()) return false;
+        return MES_HASH_KEYS.some(function (k) { return params.has(k); });
+      }
+      /* Devolve { status: "none" } quando o hash não é de lançamento
+         de mês (inclusive o da calibração), { status: "invalid" }
+         para tentativa de lançamento malformada e
+         { status: "valid", update } para lançamento válido, com
+         update.fields só com os campos informados. */
+      function parseMesHashParams(params) {
+        if (!params) return { status: "none" };
+        var keys = [];
+        params.forEach(function (value, key) { keys.push(key); });
+        var isMesHash = keys.some(function (k) {
+          return MES_HASH_KEYS.indexOf(k) !== -1;
+        });
+        if (!isMesHash) return { status: "none" };
+        var isRendimentoHash = keys.some(function (k) {
+          return ["rendimento", "total", "atualizadoEm",
+            "guardadoBase", "taxaDiaria"].indexOf(k) !== -1;
+        });
+        if (isRendimentoHash) return { status: "none" };
+        var invalid = { status: "invalid" };
+        /* Nenhum parâmetro desconhecido ou repetido. */
+        var seen = {};
+        for (var i = 0; i < keys.length; i++) {
+          if (MES_HASH_KEYS.indexOf(keys[i]) === -1 || seen[keys[i]]) {
+            return invalid;
+          }
+          seen[keys[i]] = true;
+        }
+        var mes = params.get("mes");
+        if (!mes || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return invalid;
+        var year = Number(mes.slice(0, 4));
+        var month = Number(mes.slice(5, 7)) - 1;
+        if (year < 2000 || year > 2100) return invalid;
+        var fields = {};
+        var informed = 0;
+        for (var j = 0; j < MES_HASH_FIELDS.length; j++) {
+          var param = MES_HASH_FIELDS[j][0];
+          var raw = params.get(param);
+          if (raw === null) continue;
+          if (!/^-?\d+(?:\.\d{1,2})?$/.test(raw)) return invalid;
+          var value = Number(raw);
+          if (!isFinite(value) || Math.abs(value) > MES_HASH_MAX) {
+            return invalid;
+          }
+          if (param !== "reserva" && value < 0) return invalid;
+          fields[MES_HASH_FIELDS[j][1]] = value === 0 ? 0 : value;
+          informed += 1;
+        }
+        if (!informed) return invalid;
+        return {
+          status: "valid",
+          update: { year: year, month: month, fields: fields }
+        };
+      }
+      function parseMesHash() {
+        return parseMesHashParams(rendimentoHashParams());
+      }
+      /* Lista nova de meses com o lançamento aplicado, sem alterar
+         a lista atual: mês existente preserva os campos não
+         informados, mês novo entra com zero neles, e os demais
+         meses ficam como estão. */
+      function buildUpdatedMonths(list, update) {
+        var found = false;
+        var next = list.map(function (m) {
+          if (m.year !== update.year || m.month !== update.month) {
+            return { year: m.year, month: m.month, income: m.income,
+                     fixed: m.fixed, reserve: m.reserve };
+          }
+          found = true;
+          return {
+            year: m.year, month: m.month,
+            income: "income" in update.fields ? update.fields.income : m.income,
+            fixed: "fixed" in update.fields ? update.fields.fixed : m.fixed,
+            reserve: "reserve" in update.fields ? update.fields.reserve : m.reserve
+          };
+        });
+        if (!found) {
+          next.push({
+            year: update.year, month: update.month,
+            income: "income" in update.fields ? update.fields.income : 0,
+            fixed: "fixed" in update.fields ? update.fields.fixed : 0,
+            reserve: "reserve" in update.fields ? update.fields.reserve : 0
+          });
+          next.sort(function (a, b) {
+            return a.year - b.year || a.month - b.month;
+          });
+        }
+        return next;
+      }
+      function guardadoOf(list) {
+        return list.reduce(function (sum, m) { return sum + m.reserve; }, 0);
+      }
+
+      function clearMesHash() {
+        var before = window.location.hash;
+        try {
+          window.history.replaceState(null, "",
+            window.location.pathname + window.location.search);
+        } catch (e) { /* hash continua na URL; a guarda abaixo segura */ }
+        mesHashDismissed =
+          before && window.location.hash === before ? before : null;
+      }
+      function renderMesConfirmation(pending) {
+        var rows = [
+          ["Mês", "var(--accent)",
+            monthLabel({ year: pending.update.year,
+                         month: pending.update.month }) +
+            (pending.existing ? "" : " (novo)")]
+        ];
+        MES_HASH_FIELDS.forEach(function (field) {
+          var key = field[1];
+          if (!(key in pending.update.fields)) return;
+          var current = pending.existing
+            ? brl.format(pending.existing[key]) : "—";
+          rows.push([field[2], field[3],
+            current + " → " + brl.format(pending.update.fields[key])]);
+        });
+        rows.push(["Guardado total", "var(--reserve)",
+          brl.format(pending.guardadoAtualCents / 100) + " → " +
+          brl.format(pending.guardadoNovoCents / 100)]);
+        el("mes-confirm-rows").innerHTML = rows.map(function (row) {
+          return "<div class=\"detail-row\"><dt><i style=\"background: " +
+            row[1] + "\"></i>" + row[0] + "</dt><dd>" + row[2] +
+            "</dd></div>";
+        }).join("");
+      }
+      function setMesConfirmationSaving(saving) {
+        el("mes-confirm-cancel").disabled = saving;
+        var apply = el("mes-confirm-apply");
+        apply.disabled = saving;
+        apply.textContent = saving ? "Salvando…" : "Confirmar";
+      }
+      function hideMesConfirmation() {
+        el("mes-confirm-overlay").hidden = true;
+        el("mes-confirm-error").hidden = true;
+        setMesConfirmationSaving(false);
+        if (el("picker-overlay").hidden && el("month-overlay").hidden &&
+            el("tour").hidden &&
+            el("rendimento-confirm-overlay").hidden) {
+          document.body.style.overflow = "";
+        }
+      }
+      /* Com hash válido e o documento do usuário logado já
+         carregado, mostra a confirmação sem gravar nada; hash
+         inválido é limpo sem recarregar e sem gravar. Antes do
+         login ou do carregamento, o hash fica na URL aguardando.
+         Chamadas repetidas (cada snapshot) com os mesmos valores e
+         os mesmos dados atuais não remontam a folha; se os dados
+         mudarem, os valores atuais da confirmação acompanham. */
+      function maybeShowMesConfirmation() {
+        if (!userRef || !rendimentoHashDocLoaded || mesHashSaving) return;
+        if (mesHashDismissed &&
+            window.location.hash !== mesHashDismissed) {
+          mesHashDismissed = null;
+        }
+        if (mesHashDismissed) return;
+        var parsed = parseMesHash();
+        if (parsed.status === "none") return;
+        if (parsed.status === "invalid") {
+          mesHashPending = null;
+          hideMesConfirmation();
+          clearMesHash();
+          return;
+        }
+        var update = parsed.update;
+        var existing = null;
+        months.forEach(function (m) {
+          if (m.year === update.year && m.month === update.month) {
+            existing = m;
+          }
+        });
+        var guardadoAtualCents = Math.round(guardadoAtual() * 100);
+        var guardadoNovoCents = Math.round(
+          guardadoOf(buildUpdatedMonths(months, update)) * 100);
+        var signature = JSON.stringify([update, existing,
+          guardadoAtualCents, guardadoNovoCents]);
+        var overlay = el("mes-confirm-overlay");
+        if (mesHashPending && !overlay.hidden &&
+            mesHashPending.signature === signature) return;
+        mesHashPending = {
+          update: update,
+          existing: existing,
+          guardadoAtualCents: guardadoAtualCents,
+          guardadoNovoCents: guardadoNovoCents,
+          signature: signature
+        };
+        renderMesConfirmation(mesHashPending);
+        el("mes-confirm-error").hidden = true;
+        setMesConfirmationSaving(false);
+        var wasHidden = overlay.hidden;
+        overlay.hidden = false;
+        document.body.style.overflow = "hidden";
+        /* Foco no Cancelar: Enter ou Espaço sem querer não aplica. */
+        if (wasHidden) el("mes-confirm-cancel").focus();
+      }
+      /* Cancelar não grava nem altera valor algum: só fecha e limpa
+         o hash sem recarregar. Durante a gravação não cancela, para
+         não fechar antes de saber se gravou. */
+      function cancelMesConfirmation() {
+        if (mesHashSaving || !mesHashPending) return;
+        mesHashPending = null;
+        hideMesConfirmation();
+        clearMesHash();
+      }
+      /* Confirmar grava uma única vez, com merge: os meses
+         atualizados e, quando o guardado total muda e há
+         calibração de rendimento, o rendimentoAtual reiniciando o
+         segmento de hoje — rendimento igual ao estimado exibido,
+         total igual ao total estimado exibido mais a variação do
+         guardado (ou seja, novo guardado mais rendimento),
+         guardadoBase igual ao novo guardado, atualizadoEm de hoje
+         e taxaDiaria preservada. Guardado sem mudança não toca na
+         calibração. Só fecha e limpa o hash depois que a gravação
+         dá certo; se falhar, a confirmação continua aberta, com o
+         hash na URL, para tentar de novo ou cancelar. */
+      function confirmMesConfirmation() {
+        if (mesHashSaving || !mesHashPending || !userRef) return;
+        var pending = mesHashPending;
+        var nextMonths = buildUpdatedMonths(months, pending.update);
+        var guardadoAntesCents = Math.round(guardadoAtual() * 100);
+        var guardadoNovoCents = Math.round(guardadoOf(nextMonths) * 100);
+        var data = {
+          meses: nextMonths,
+          atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+        };
+        var recalibration = null;
+        if (guardadoNovoCents !== guardadoAntesCents && rendimentoAtual) {
+          var estimate = currentRendimentoEstimate(guardadoAntesCents / 100);
+          recalibration = {
+            total: (guardadoNovoCents + estimate.earningsCents) / 100,
+            rendimento: estimate.earningsCents / 100,
+            atualizadoEm: todayInSaoPaulo(),
+            guardadoBase: guardadoNovoCents / 100,
+            taxaDiaria: rendimentoAtual.taxaDiaria
+          };
+          data.rendimentoAtual = recalibration;
+        }
+        var ref = userRef;
+        mesHashSaving = true;
+        el("mes-confirm-error").hidden = true;
+        setMesConfirmationSaving(true);
+        ref.set(data, { merge: true })
+          .then(function () {
+            mesHashSaving = false;
+            if (mesHashPending === pending) mesHashPending = null;
+            hideMesConfirmation();
+            clearMesHash();
+            if (userRef === ref) {
+              months = nextMonths;
+              lastSavedGuardado = guardadoNovoCents / 100;
+              if (recalibration) rendimentoAtual = recalibration;
+              renderAll();
+            }
+          })
+          .catch(function () {
+            mesHashSaving = false;
+            setMesConfirmationSaving(false);
+            if (el("mes-confirm-overlay").hidden) {
+              maybeShowMesConfirmation();
+            }
+            if (!el("mes-confirm-overlay").hidden) {
+              var error = el("mes-confirm-error");
+              error.textContent =
+                "Não consegui salvar. Verifique a conexão e tente de novo, ou cancele.";
+              error.hidden = false;
+            }
+          });
+      }
+      el("mes-confirm-cancel").addEventListener("click",
+        cancelMesConfirmation);
+      el("mes-confirm-apply").addEventListener("click",
+        confirmMesConfirmation);
+      el("mes-confirm-overlay").addEventListener("click", function (e) {
+        if (e.target === el("mes-confirm-overlay")) {
+          cancelMesConfirmation();
+        }
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" &&
+            !el("mes-confirm-overlay").hidden) {
+          e.stopPropagation();
+          cancelMesConfirmation();
+        }
+      }, true);
 
       function renderAll() {
         reconcileSelection();
@@ -2245,7 +2592,9 @@
              carregamento tem prioridade e impede o fallback, mesmo
              se os parâmetros forem inválidos ou a confirmação for
              cancelada: nesses casos nada é gravado. */
-          if (hasRendimentoHashParams()) rendimentoHashSuppressSeed = true;
+          if (hasRendimentoHashParams() || hasMesHashParams()) {
+            rendimentoHashSuppressSeed = true;
+          }
           if (!rendimentoAtual && months.length &&
               !rendimentoHashSuppressSeed) {
             seedRendimentoAtual();
@@ -2259,6 +2608,7 @@
              confirmação com os valores; só grava se confirmar. */
           rendimentoHashDocLoaded = true;
           maybeShowRendimentoConfirmation();
+          maybeShowMesConfirmation();
         }, function () {
           setSync(true, "Sem sincronizar");
           showNotice("Não consegui carregar os dados sincronizados. Verifique a conexão e recarregue a página.");
@@ -2419,6 +2769,8 @@
                já em andamento não é interrompida nem repetida. */
             rendimentoHashPending = null;
             hideRendimentoConfirmation();
+            mesHashPending = null;
+            hideMesConfirmation();
             detailMonthKey = null;
             selectedMap = null;
             hideTour();
